@@ -7,7 +7,8 @@ import { BASS_VOICES, CHORD_TEXTURES, PAD_VOICES, TEXTURE_DEFAULT_VOICE, TEXTURE
 import { midiBytes, parseMidiMelody } from "./midi.js";
 import { ALS_COLORS, alsBytes } from "./als.js";
 import { REC_SOURCES, hzToMidiF, recDetectPitch, recToEvents, recTrackNotes } from "./pitch.js";
-import { decodeSong, encodeSong, makeSong, songBeats, songMelos, unpackBeats } from "./song.js";
+import { decodeSong, encodeSong, makeSong, songBeats, songMelos, songScore, unpackBeats } from "./song.js";
+import { SCORE_BEATS, SCORE_CHORD_STYLES, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, moveBar, newScore, parseChordTok, partMidi, partNotes, removeBars, scoreBars, scoreCols, scoreEmpty, scoreMidiParts, scoreStaffBars, setScoreMeter } from "./score.js";
 import { LSEP, ARPS, ARP_BY_ID, ARP_RATES, GATES, GATE_BY_ID, MEL_GRIDS, gridSub, hash01, layerFx, LAYER_DEFAULT_INSTR, LAYER_DEFAULT_OCT, LAYER_DEFAULT_VOL, LAYER_INK, LAYER_NAMES, LAYER_OCT_MAX, LAYER_OCT_MIN, MAX_LAYERS, MELODY_PATTERNS, MOD_GROUPS, MODS, MOD_BY_KEY, LFO_RATES, ECHO_TIMES, euclidHit, modOf, modCount, NARRATIVES, RHYTHMS, ROLE_RHYTHM, blankBars, layerGain, rescaleBar, rhythmSpots, varyBars, varyPass, varyWithin, varyWithinPick, varyWhole, VARIATIONS, DECORATE_VARIATIONS, decorateSection, REARRANGE_VARIATIONS, shufflePitches, RESHAPE_TYPES, partMoveOf, DRUM_MOVES, fillHitAt } from "./melody.js";
 import { SYNC_LEVELS, bassRiffBars, hookPool, hookReport, mutateHook, riffShapeName, syncopateBars } from "./hook.js";
 import { makeZip, safeName } from "./zip.js";
@@ -336,10 +337,17 @@ function NotationScore({ measures, instr, meloBeats, sub = 2, perSystem = 4 }) {
       const span = barW - 40;
       const bl = <line key={"bl"+bi} x1={mx1} y1={topY} x2={mx1} y2={botY} stroke={FAINT} strokeWidth="1" />;
       // chord symbol
-      parts.push(<text key={"cs"+bi} x={mx0 + 6} y={trebleTop - 8} fill={SYM} fontSize="14" fontWeight="700" fontFamily="Archivo">{m.name}{m.word ? <tspan fill="#8B94A3" fontSize="10" fontWeight="600"> {m.word}</tspan> : null}</text>);
+      if (m.name) parts.push(<text key={"cs"+bi} x={mx0 + 6} y={trebleTop - 8} fill={SYM} fontSize="14" fontWeight="700" fontFamily="Archivo">{m.name}{m.word ? <tspan fill="#8B94A3" fontSize="10" fontWeight="600"> {m.word}</tspan> : null}</text>);
+      // a bar number over the first bar of each system, so a long score can be found in
+      if (bi === 0 && m.num != null) parts.push(<text key={"bn"+bi} x={mx0 + 2} y={trebleTop - 20} fill="#8B94A3" fontSize="10" fontFamily="Archivo">{m.num}</text>);
       // melody / chord notes
       const hasMel = m.mel && m.mel.length;
-      if (piano) {
+      if (piano && m.lh) {
+        // a written-out left hand (the Score tab): whatever the bass part and its chord lane hold,
+        // and only that — an empty bar is a rest on both staves, not the loop's chord
+        parts.push(...drawMelody(m.lh, inner, span, "bass"));
+        if (hasMel) parts.push(...drawMelody(m.mel, inner, span, "treble"));
+      } else if (piano) {
         // LH: chord voicing as a whole note stack on the bass staff
         const lh = [36 + m.chord.root, ...chordIvs(m.chord.quality).slice(1, 3).map(iv => 48 + m.chord.root + iv)];
         parts.push(...drawNotes(lh.filter(n => n <= 59), inner, 8, "bass"));
@@ -536,7 +544,7 @@ export default function ProgressionWheel() {
      out, and keeping it. The transport and the global actions stay outside them. */
   // icon-only so all six fit on one row without wrapping — the label still reaches the user via title/aria-label
   const TABS = [["write", "\u{1F3BC}", "Write"], ["sound", "\u{1F39A}️", "Sound"], ["sketch", "✏️", "Sketch"],
-    ["arrange", "\u{1F9E9}", "Arrange"], ["session", "▦", "Session"], ["save", "\u{1F4BE}", "Save"]];
+    ["arrange", "\u{1F9E9}", "Arrange"], ["score", "\u{1F3B6}", "Score"], ["session", "▦", "Session"], ["save", "\u{1F4BE}", "Save"]];
   const [tab, setTab] = useState("write");
   const [wheelOpen, setWheelOpen] = useState(true);
   const [styleRefOpen, setStyleRefOpen] = useState(false);
@@ -766,6 +774,17 @@ export default function ProgressionWheel() {
   const [ioNote, setIoNote] = useState(null);               // save/export feedback
   const [contrast, setContrast] = useState({ id:"", sec:"C" }); // second loop for a section
   const [melos, setMelos] = useState({ progId:"", secs:{} }); // per-section melodies, chord-anchored
+  /* The Score tab: a song written out bar by bar (treble, bass and a chord lane on the bass clef),
+     apart from the loop. Saved, shared and undone with the rest of the song; see score.js. */
+  const [score, setScore] = useState(() => newScore());
+  const [scoreView, setScoreView] = useState({ from: 0, len: 8 });   // the bars the grids show
+  const [scoreSel, setScoreSel] = useState(null);     // the selected bar, for the bar tools and ▶ from here
+  const [scoreChord, setScoreChord] = useState("");   // the chord-lane token being placed
+  const [scoreChrom, setScoreChrom] = useState(false); // show every semitone, not just the key's
+  const [scoreStaff, setScoreStaff] = useState(true);
+  const [scoreLoop, setScoreLoop] = useState(false);
+  const [scorePos, setScorePos] = useState(-1);       // the playhead, in columns from the top
+  const scoreLoopRef = useRef(false); scoreLoopRef.current = scoreLoop;
   const [openSecs, setOpenSecs] = useState({});             // which section melody grids are open
   const [melTab, setMelTab] = useState({});                 // per-section: "write" | "suggest"
   // whether the ✦ Variation panel (Vary/Decorate/Rearrange/Shuffle/Reshape/Syncopate) is open,
@@ -3196,6 +3215,8 @@ export default function ProgressionWheel() {
     else if (p.kind === "bass") { if (ds.bk === p.key) paintBassAt(+ds.bar, +ds.step, ds.tok); }
     else if (p.kind === "padbeat") { if (ds.qk === p.key) paintPadAt(+ds.bar, +ds.step, ds.tok); }
     else if (p.kind === "chordbeat") { if (ds.ck === p.key) paintChordAt(+ds.bar, +ds.step, ds.tok); }
+    else if (p.kind === "score") { if (ds.sp === p.part) paintScoreAt(+ds.bar, +ds.col, +ds.semi); }
+    else if (p.kind === "scorechord") { if (ds.sc === "1") paintScoreChordAt(+ds.bar, +ds.col); }
     else if (ds.dk === p.key) paintDrumAt(+ds.bar, +ds.step, ds.ch);
   };
   const paintUp = () => {
@@ -3251,6 +3272,387 @@ export default function ProgressionWheel() {
     paintChordAt(bar, step, tok);
   };
 
+  /* ---- the Score tab: editing ----
+     The parts paint exactly like the melody grid (press an empty cell to draw, a full one to rub
+     out, drag across), and the chord lane like the mono grids — except it writes whichever chord
+     is picked in the palette above it. Every write goes through setScore's functional form, so a
+     stroke's cell-by-cell writes never start from a stale render's copy. */
+  const scoreTapNote = (part, bar, col, semi) => setScore(sc => {
+    const bars = [...sc[part].bars];
+    bars[bar] = bars[bar].map(c => [...c]);
+    const cell = bars[bar][col], at = cell.indexOf(semi);
+    if (at >= 0) cell.splice(at, 1); else cell.push(semi);
+    return { ...sc, [part]: { ...sc[part], bars } };
+  });
+  const scorePickNeeded = () => setIoNote("Pick a chord from the palette first — then tap the chord lane to place it.");
+  const scoreTapChord = (bar, col) => {
+    if (!scoreChord) { scorePickNeeded(); return; }
+    setScore(sc => {
+      const bars = [...sc.chords.bars];
+      bars[bar] = bars[bar].map((t, j) => j === col ? (t === scoreChord ? "" : scoreChord) : t);
+      return { ...sc, chords: { ...sc.chords, bars } };
+    });
+  };
+  const paintScoreAt = (bar, col, semi) => {
+    const p = paintRef.current; if (!p || p.kind !== "score") return;
+    const k = bar + ":" + col + ":" + semi; if (p.seen.has(k)) return;
+    p.seen.add(k);
+    const cell = p.bars[bar] && p.bars[bar][col]; if (!cell) return;
+    const at = cell.indexOf(semi);
+    if (p.want && at < 0) cell.push(semi);
+    else if (!p.want && at >= 0) cell.splice(at, 1);
+    else return;
+    const bars = p.bars.map(b => b.map(c => [...c]));
+    setScore(sc => ({ ...sc, [p.part]: { ...sc[p.part], bars } }));
+  };
+  const paintScoreChordAt = (bar, col) => {
+    const p = paintRef.current; if (!p || p.kind !== "scorechord") return;
+    const k = bar + ":" + col; if (p.seen.has(k)) return;
+    p.seen.add(k);
+    if (!p.bars[bar]) return;
+    const val = p.bars[bar][col], next = p.want ? p.tok : "";
+    if (val === next || (!p.want && val !== p.tok)) return;   // rubbing out only clears the chord being placed
+    p.bars[bar] = p.bars[bar].map((t, j) => j === col ? next : t);
+    const bars = p.bars.map(b => [...b]);
+    setScore(sc => ({ ...sc, chords: { ...sc.chords, bars } }));
+  };
+  const scoreDown = (e, part, bar, col, semi) => {
+    if (e.pointerType === "touch") return;
+    e.preventDefault();
+    const bars = score[part].bars.map(b => b.map(c => [...c]));
+    paintStart({ kind:"score", part, bars, want: !bars[bar][col].includes(semi), seen: new Set() });
+    paintScoreAt(bar, col, semi);
+  };
+  const scoreChordDown = (e, bar, col) => {
+    if (e.pointerType === "touch") return;
+    if (!scoreChord) { e.preventDefault(); scorePickNeeded(); return; }
+    e.preventDefault();
+    const bars = score.chords.bars.map(b => [...b]);
+    paintStart({ kind:"scorechord", tok: scoreChord, bars, want: bars[bar][col] !== scoreChord, seen: new Set() });
+    paintScoreChordAt(bar, col);
+  };
+  // the chords the chord picker holds, once each, in the order the loop plays them
+  const scorePalette = useMemo(() => {
+    const seen = new Set(), out = [];
+    chords.forEach(c => {
+      const tok = chordTok(c.root, c.quality, tonic);
+      if (seen.has(tok)) return;
+      seen.add(tok); out.push({ tok, name: c.name, func: c.func || "T" });
+    });
+    return out;
+  }, [chords, tonic]);
+  // a chord's name from its lane token: the palette's own spelling when it is there, else built
+  const scoreChordName = (r, q) => {
+    const hit = scorePalette.find(x => x.tok === r + ":" + q);
+    return hit ? hit.name : chordName((tonic + r) % 12, q);
+  };
+  const scoreChordFunc = tok => (scorePalette.find(x => x.tok === tok) || {}).func || null;
+  // lay the loop's chords along the lane, one a bar from the selected bar (or the top) to the end
+  const scoreFillChords = () => {
+    if (!chords.length) return;
+    const from = scoreSel != null ? scoreSel : 0;
+    const hasAny = score.chords.bars.slice(from).some(b => b.some(Boolean));
+    if (hasAny && typeof window !== "undefined" && !window.confirm(
+      `Replace the chord lane from bar ${from + 1} to the end with the progression, one chord a bar? ⌘Z undoes it.`)) return;
+    setScore(sc => {
+      const cols = scoreCols(sc);
+      const bars = sc.chords.bars.map((b, i) => i < from ? [...b] : Array.from({ length: cols }, (_, j) =>
+        j ? "" : chordTok(chords[(i - from) % chords.length].root, chords[(i - from) % chords.length].quality, tonic)));
+      return { ...sc, chords: { ...sc.chords, bars } };
+    });
+    setIoNote(`Chord lane filled with the progression from bar ${from + 1} — one chord a bar, each held until the next.`);
+  };
+  const scoreClearLane = lane => {
+    if (typeof window !== "undefined" && !window.confirm(`Clear the whole ${lane === "chords" ? "chord lane" : lane + " part"}? ⌘Z undoes it.`)) return;
+    setScore(sc => ({ ...sc, [lane]: { ...sc[lane], bars: lane === "chords"
+      ? blankChordBars(scoreBars(sc), scoreCols(sc)) : sc[lane].bars.map(b => b.map(() => [])) } }));
+  };
+  const scorePartSet = (lane, patch) => setScore(sc => ({ ...sc, [lane]: { ...sc[lane], ...patch } }));
+  // bar tools — every one keeps the selection on the bar it acted on, and the view on the selection
+  const scoreBarOp = (fn, sel) => {
+    setScore(fn);
+    if (sel !== undefined) {
+      setScoreSel(sel);
+      if (sel != null) setScoreView(v => (sel >= v.from && sel < v.from + v.len) ? v : { ...v, from: Math.floor(sel / v.len) * v.len });
+    }
+  };
+  const scoreAppend = k => {
+    const n = scoreBars(score);
+    setScore(sc => addBars(sc, k));
+    // show the bars just added
+    setScoreView(v => ({ ...v, from: Math.floor(n / v.len) * v.len }));
+  };
+  const scoreN = scoreBars(score), scoreC = scoreCols(score);
+  // keep the selection and the view inside the score as it shrinks
+  useEffect(() => {
+    if (scoreSel != null && scoreSel >= scoreN) setScoreSel(scoreN - 1);
+    if (scoreView.from >= scoreN) setScoreView(v => ({ ...v, from: Math.max(0, Math.floor((scoreN - 1) / v.len) * v.len) }));
+  }, [scoreN]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // the view follows the playhead, a page at a time
+  useEffect(() => {
+    if (scorePos < 0) return;
+    const bar = Math.floor(scorePos / scoreC);
+    if (bar < scoreView.from || bar >= scoreView.from + scoreView.len)
+      setScoreView(v => ({ ...v, from: Math.floor(bar / v.len) * v.len }));
+  }, [scorePos]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // warm the samples the score plays with, so the first ▶ is not the moment they start loading
+  useEffect(() => {
+    if (!realSounds || tab !== "score") return;
+    [score.treble.instr, score.bass.instr, score.chords.instr].forEach(k => { if (isGM(k)) sfPrefetch(k); });
+  }, [realSounds, tab, score.treble.instr, score.bass.instr, score.chords.instr]);
+  // the staff: treble part on top, bass part and the chord lane's voicings underneath
+  const scoreStaffMeasures = useMemo(() => {
+    if (tab !== "score" || !scoreStaff) return [];
+    return scoreStaffBars(score, tonic, scoreChordName).map((m, i) => ({
+      name: m.names.join(" · "), num: i + 1, chord: null,
+      mel: m.tre.map(ev => ({ ...ev, inkOf: () => LAYER_INK[0] })),
+      lh: m.bas.map(ev => ({ ...ev, inkOf: md => ev.chordMids.has(md) ? GOLD : "#EDE7DA" })),
+    }));
+  }, [tab, scoreStaff, score, tonic, scorePalette]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ---- the Score tab's page ---- */
+  const scorePanel = () => {
+    const from = Math.min(scoreView.from, Math.max(0, scoreN - 1));
+    const to = Math.min(scoreN, from + scoreView.len), vis = to - from, colsV = vis * scoreC;
+    const tpl = `${GRID_GUT}px repeat(${colsV}, minmax(${melCell}px,1fr))`;
+    const nowCol = playing && scorePos >= 0 ? scorePos : -1;
+    const sel = scoreSel != null && scoreSel < scoreN ? scoreSel : null;
+    // the chord sounding at every column, so a held chord tints the cells it covers
+    const sounding = [];
+    { let cur = ""; score.chords.bars.flat().forEach(t => { if (t) cur = t === "x" ? "" : t; sounding.push(cur); }); }
+    const cellCls = (bar, col) => (col === 0 && bar > from ? " b0" : col % score.sub === 0 && col > 0 ? " bt" : "")
+      + (nowCol === bar * scoreC + col ? " colnow" : "");
+    const barHeader = (
+      <div className="mline" style={{ gridTemplateColumns: tpl }}>
+        <span />
+        {Array.from({ length: vis }, (_, k) => {
+          const bar = from + k;
+          const names = [];
+          score.chords.bars[bar].forEach(t => { const ch = parseChordTok(t); if (ch) names.push(scoreChordName(ch.r, ch.q)); });
+          return (
+            <span key={bar} className={"mbar sbar" + (sel === bar ? " on" : "")} style={{ gridColumn: `span ${scoreC}` }}
+              onClick={() => setScoreSel(sel === bar ? null : bar)}
+              title={`Bar ${bar + 1} — tap to select it for the bar tools and ▶ From here`}>
+              {bar + 1}{names.length ? " · " + names.join(" ") : ""}
+            </span>
+          );
+        })}
+      </div>
+    );
+    const partGrid = part => {
+      const used = new Set(score[part].bars.flat().flat());
+      const rows = [...Array(SCORE_ROWS).keys()].reverse()
+        .filter(s => scoreChrom || scaleSemis.includes(s % 12) || used.has(s));
+      const ink = part === "treble" ? LAYER_INK[0] : LAYER_INK[3];
+      return (
+        <div className="mscroll" data-sync="score" onScroll={syncScroll}>
+          {barHeader}
+          {rows.map(semi => {
+            const midi = partMidi(score, part, tonic, semi);
+            const inKey = scaleSemis.includes(semi % 12);
+            return (
+              <div key={semi} className="mline" style={{ gridTemplateColumns: tpl }}>
+                <span className={"mnote" + (semi % 12 === 0 ? " stonic" : "") + (inKey ? "" : " soff")}
+                  title={inKey ? "In the key" : "Outside the key — a chromatic note"}>
+                  {spell(midi % 12, tonic, effMode)}{Math.floor(midi / 12) - 1}</span>
+                {Array.from({ length: colsV }, (_, i) => {
+                  const bar = from + Math.floor(i / scoreC), col = i % scoreC;
+                  const on = score[part].bars[bar][col].includes(semi);
+                  return (
+                    <div key={i} data-sp={part} data-bar={bar} data-col={col} data-semi={semi}
+                      onPointerDown={e => scoreDown(e, part, bar, col, semi)}
+                      onClick={() => {
+                        if (skipClickRef.current) { skipClickRef.current = false; return; }
+                        scoreTapNote(part, bar, col, semi);
+                      }}
+                      style={on ? { background: nowCol === bar * scoreC + col ? "#EAE2CC" : ink,
+                        borderColor: nowCol === bar * scoreC + col ? "#EAE2CC" : ink } : null}
+                      className={"mcell" + (on ? " on" : "") + (inKey ? "" : " soff") + cellCls(bar, col)} />
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
+      );
+    };
+    const chordLane = (
+      <div className="mscroll" data-sync="score" onScroll={syncScroll}>
+        <div className="mline" style={{ gridTemplateColumns: tpl }}>
+          <span className="mnote" title="The chord lane — pick a chord above, then tap where it starts. It rings until the next chord or a ✕.">Chords</span>
+          {Array.from({ length: colsV }, (_, i) => {
+            const bar = from + Math.floor(i / scoreC), col = i % scoreC;
+            const tok = score.chords.bars[bar][col], ch = parseChordTok(tok);
+            const held = sounding[bar * scoreC + col];
+            const fn = held ? scoreChordFunc(held) : null;
+            const bg = held ? (fn ? FN_COLOR[fn] : "#8B94A3") : null;
+            return (
+              <div key={i} data-sc="1" data-bar={bar} data-col={col}
+                onPointerDown={e => scoreChordDown(e, bar, col)}
+                onClick={() => {
+                  if (skipClickRef.current) { skipClickRef.current = false; return; }
+                  scoreTapChord(bar, col);
+                }}
+                title={ch ? scoreChordName(ch.r, ch.q) + " starts here" : tok === "x" ? "The chords stop here" : held ? "held" : "empty"}
+                style={bg ? { background: ch ? bg : bg + "44", borderColor: bg } : null}
+                className={"mcell scell" + (ch || tok === "x" ? " on" : "") + cellCls(bar, col)}>
+                {ch ? <span className="sclbl" style={{ color: fn ? FN_TEXT[fn] : "#171E28" }}>{scoreChordName(ch.r, ch.q)}</span>
+                  : tok === "x" ? <span className="sclbl">✕</span> : null}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+    const voiceSel = lane => (
+      <label className="secopt" title="The instrument this part plays on — a real sampled instrument when the real sounds are loaded, a synth stand-in when not">
+        <span className="optlbl">sound</span>
+        <select value={score[lane].instr} onChange={e => scorePartSet(lane, { instr: e.target.value })}>
+          {SCORE_VOICES[lane].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      </label>
+    );
+    const mixCtl = lane => (<>
+      <label className="secopt" title="This part's level">
+        <span className="optlbl">level</span>
+        <input type="range" min="0" max="1" step="0.05" value={score[lane].vol}
+          onChange={e => scorePartSet(lane, { vol: +e.target.value })} style={{ width: 70 }} />
+      </label>
+      <button className={"mini" + (score[lane].mute ? " on" : "")} onClick={() => scorePartSet(lane, { mute: !score[lane].mute })}
+        title="Mute this part — it stays written, and leaves the stave and the MIDI file while muted">{score[lane].mute ? "🔇 muted" : "🔈 mute"}</button>
+    </>);
+    const octCtl = lane => (
+      <span className="row" style={{ gap: 3, alignItems: "center" }} title="Move the whole part up or down an octave">
+        <button className="mini" disabled={score[lane].oct <= -2} onClick={() => scorePartSet(lane, { oct: score[lane].oct - 1 })}>8vb</button>
+        <span className="optlbl">{score[lane].oct > 0 ? "+" : ""}{score[lane].oct || 0} oct</span>
+        <button className="mini" disabled={score[lane].oct >= 2} onClick={() => scorePartSet(lane, { oct: score[lane].oct + 1 })}>8va</button>
+      </span>
+    );
+    return (
+      <div className="panel accent">
+        <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+          <div className="progtitle" style={{ fontSize: 17 }}>Score — the whole song, bar by bar</div>
+          <div className="row" style={{ gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+            <button className="btn" onClick={() => playing ? stopMetro() : startScore(0)}
+              title="Play the score from the top (or stop it)">{playing ? "■ Stop" : "▶ From the top"}</button>
+            {sel != null && !playing && <button className="btn" onClick={() => startScore(sel)}
+              title={`Play from bar ${sel + 1}`}>▶ From bar {sel + 1}</button>}
+            <button className={"mini" + (scoreLoop ? " on" : "")} onClick={() => setScoreLoop(v => !v)}
+              title="Go back round to where playback started when it reaches the end">🔁 Loop</button>
+            <button className="mini" onClick={exportScoreMidi}
+              title="Download the score as a MIDI file — melody, bass and chords on their own tracks">⬇ MIDI</button>
+          </div>
+        </div>
+        <div className="row gridhdr">
+          <label className="secopt" title="Beats in a bar. Changing it keeps every note on its beat; beats past the end of a shorter bar are dropped.">
+            <span className="optlbl">time</span>
+            <select value={score.beats} onChange={e => setScore(sc => setScoreMeter(sc, +e.target.value, sc.sub))}>
+              {SCORE_BEATS.map(b => <option key={b} value={b}>{b}/4</option>)}
+            </select>
+          </label>
+          <div className="seg" title="How finely the grid divides a beat">
+            {SCORE_SUBS.map(([v, name]) => <button key={v} className={score.sub === v ? "on" : ""}
+              onClick={() => setScore(sc => setScoreMeter(sc, sc.beats, v))}>{name}</button>)}
+          </div>
+          <button className={"mini" + (scoreChrom ? " on" : "")} onClick={() => setScoreChrom(v => !v)}
+            title="Show all twelve notes of every octave, not just the key's seven — for the odd chromatic note">♯♭ Chromatic</button>
+          <button className={"mini" + (scoreStaff ? " on" : "")} onClick={() => setScoreStaff(v => !v)}
+            title="Show the score written out on a grand staff underneath the grids">𝄞 Staff</button>
+        </div>
+        <div className="row gridhdr">
+          <span className="gridname">{scoreN} bar{scoreN === 1 ? "" : "s"}</span>
+          <button className="mini" onClick={() => scoreAppend(1)} title="Add a bar at the end">＋ 1 bar</button>
+          <button className="mini" onClick={() => scoreAppend(4)} title="Add four bars at the end">＋ 4</button>
+          <button className="mini" onClick={() => scoreAppend(8)} title="Add eight bars at the end">＋ 8</button>
+          {sel != null ? (<>
+            <span className="gridname">· bar {sel + 1}:</span>
+            <button className="mini" disabled={sel === 0} onClick={() => scoreBarOp(sc => moveBar(sc, sel, sel - 1), sel - 1)}
+              title="Move this bar one place earlier">◀</button>
+            <button className="mini" disabled={sel >= scoreN - 1} onClick={() => scoreBarOp(sc => moveBar(sc, sel, sel + 1), sel + 1)}
+              title="Move this bar one place later">▶</button>
+            <button className="mini" onClick={() => scoreBarOp(sc => addBars(sc, 1, sel), sel + 1)}
+              title="Insert an empty bar before this one">＋ before</button>
+            <button className="mini" onClick={() => scoreBarOp(sc => addBars(sc, 1, sel + 1), sel + 1)}
+              title="Insert an empty bar after this one">＋ after</button>
+            <button className="mini" onClick={() => scoreBarOp(sc => duplicateBars(sc, sel, 1), sel + 1)}
+              title="Copy this bar and put the copy straight after it">⧉ Duplicate</button>
+            <button className="mini" onClick={() => scoreBarOp(sc => duplicateBars(sc, Math.max(0, sel - 3), Math.min(4, sel + 1)), sel + 1)}
+              title="Copy the four bars ending at this one and put the copy straight after them — a repeated phrase">⧉ last 4</button>
+            <button className="mini" onClick={() => scoreBarOp(sc => clearBars(sc, sel, 1), sel)}
+              title="Empty this bar on every part">⌫ Clear</button>
+            <button className="mini" disabled={scoreN <= 1} onClick={() => scoreBarOp(sc => removeBars(sc, sel, 1), Math.min(sel, scoreN - 2))}
+              title="Delete this bar — the bars after it move up">🗑 Delete</button>
+          </>) : <span className="gridname" style={{ opacity: .7 }}>· tap a bar number to insert, copy, move or delete it</span>}
+        </div>
+        <div className="row gridhdr">
+          <button className="mini" disabled={from === 0} onClick={() => setScoreView(v => ({ ...v, from: Math.max(0, from - v.len) }))}>◀</button>
+          <span className="gridname">bars {from + 1}–{to} of {scoreN}</span>
+          <button className="mini" disabled={to >= scoreN} onClick={() => setScoreView(v => ({ ...v, from: from + v.len }))}>▶</button>
+          <div className="seg" title="How many bars the grids show at once">
+            {[4, 8, 16].map(k => <button key={k} className={scoreView.len === k ? "on" : ""}
+              onClick={() => setScoreView({ from: Math.floor(from / k) * k, len: k })}>{k}</button>)}
+          </div>
+        </div>
+
+        <div className="row gridhdr" style={{ marginTop: 12 }}>
+          <span className="gridname">𝄞 <b>Treble</b> — the melody</span>
+          {voiceSel("treble")}{octCtl("treble")}{mixCtl("treble")}
+          <button className="mini" onClick={() => scoreClearLane("treble")} title="Clear every note of the melody">⌫ Clear part</button>
+        </div>
+        {partGrid("treble")}
+
+        <div className="row gridhdr" style={{ marginTop: 14 }}>
+          <span className="gridname">𝄢 <b>Bass</b> — chords and a bassline</span>
+        </div>
+        <div className="row gridhdr">
+          <span className="optlbl">place</span>
+          {scorePalette.map(p => (
+            <button key={p.tok} className={"mini schip" + (scoreChord === p.tok ? " on" : "")}
+              style={{ background: FN_COLOR[p.func], color: FN_TEXT[p.func], borderColor: scoreChord === p.tok ? "#EAE2CC" : FN_COLOR[p.func] }}
+              onClick={() => setScoreChord(scoreChord === p.tok ? "" : p.tok)}
+              title={`Pick ${p.name}, then tap the chord lane where it should start`}>{p.name}</button>
+          ))}
+          <button className={"mini schip" + (scoreChord === "x" ? " on" : "")} onClick={() => setScoreChord(scoreChord === "x" ? "" : "x")}
+            title="A stop: the chord before it ends here and the lane is silent until the next chord">✕ Stop</button>
+          <button className="mini" onClick={scoreFillChords}
+            title="Lay the chord picker's progression along the lane, one chord a bar, from the selected bar (or bar 1) to the end">⤵ Fill with the progression</button>
+        </div>
+        <div className="row gridhdr">
+          <span className="optlbl">chords:</span>
+          {voiceSel("chords")}
+          <label className="secopt" title="How a chord plays while it holds">
+            <span className="optlbl">style</span>
+            <select value={score.chords.style} onChange={e => scorePartSet("chords", { style: e.target.value })}>
+              {SCORE_CHORD_STYLES.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </select>
+          </label>
+          {mixCtl("chords")}
+          <button className="mini" onClick={() => scoreClearLane("chords")} title="Clear the whole chord lane">⌫ Clear chords</button>
+        </div>
+        {chordLane}
+        <div className="row gridhdr">
+          <span className="optlbl">bassline:</span>
+          {voiceSel("bass")}{octCtl("bass")}{mixCtl("bass")}
+          <button className="mini" onClick={() => scoreClearLane("bass")} title="Clear every bass note (the chord lane is kept)">⌫ Clear part</button>
+        </div>
+        {partGrid("bass")}
+
+        {scoreStaff && <div className="scorewrap" style={{ marginTop: 12 }}>
+          <NotationScore measures={scoreStaffMeasures} instr="piano" meloBeats={scoreC} sub={score.sub} />
+        </div>}
+        {tips && <p className="keytag" style={{ marginTop: 6 }}>
+          Write a song that runs from start to finish rather than round a loop. Paint notes on the treble
+          and bass grids exactly as on the melody grid — press and drag to draw, start on a note to rub
+          out, and the same note in neighbouring cells is one held note. On the bass clef, pick a chord
+          from the palette (the chords the chord picker holds) and tap the chord lane where it starts:
+          it rings until the next chord or a ✕ Stop. Add bars at the end, or tap a bar number to insert,
+          copy, move or delete it. The score is in the song's key — change key and it transposes with
+          everything else — and it saves, shares and undoes with the rest of the song.
+        </p>}
+        {ioNote && <div className="keytag" style={{ marginTop: 8, display: "inline-block" }}>{ioNote}</div>}
+      </div>
+    );
+  };
   // write a suggested melody pattern onto a section's grid (overwrites what's there)
   const applyPattern = (d, sec, patId, start, L, rhythmId = "straight") => {
     const pat = MELODY_PATTERNS.find(p => p.id === patId) || MELODY_PATTERNS[0];
@@ -3759,6 +4161,7 @@ export default function ProgressionWheel() {
     const m = metroRef.current;
     if (m) { clearInterval(m.timer); try { m.ctx.close(); } catch (e) {} metroRef.current = null; }
     setPlaying(false); setCurStep(-1); setCurBar(-1); setCurLabel(null); setCurQ(null); setCurInst(null); setCurSongBar(-1);
+    setScorePos(-1);
     // whichever transport was running, a full stop clears every clip that was live or queued —
     // there is no "paused, waiting to resume" state for the Session view
     sessionModeRef.current = false; setSessionPlaying(false);
@@ -5301,6 +5704,80 @@ export default function ProgressionWheel() {
     metroRef.current = m;
     setPlaying(true);
   };
+  /* ---- the Score tab's own transport ----
+     The score is not on the song's timeline — it is the song written out the long way — so it gets
+     a small player of its own rather than a path through emitTick: three voices into one room, a
+     limiter, and a lookahead scheduler a column at a time. It lives in metroRef like every other
+     transport, so Stop, Esc and starting anything else all end it the same way. The tempo is read
+     live from the song's, so the ±5 and tap tempo work while it plays. */
+  const startScore = (fromBar = 0) => {
+    stopMetro();
+    const sc = score;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AC();
+    if (ctx.state === "suspended") ctx.resume();   // unlock inside the tap (iOS)
+    const lim = ctx.createDynamicsCompressor();
+    lim.threshold.value = -5; lim.knee.value = 3; lim.ratio.value = 12; lim.attack.value = 0.002; lim.release.value = 0.14;
+    lim.connect(ctx.destination);
+    const master = ctx.createGain(); master.gain.value = 0.65; master.connect(lim);
+    const room = makeReverb(ctx, master, 1.6, 0.18);
+    const bus = v => { const g = ctx.createGain(); g.gain.value = v; g.connect(room); return g; };
+    const outs = { treble: bus(sc.treble.vol), bass: bus(sc.bass.vol), chords: bus(sc.chords.vol) };
+    const sampler = makeSampler(ctx);
+    const real = realRef.current;
+    const cols = scoreCols(sc), total = scoreBars(sc) * cols;
+    // every event, filed under the column it starts on
+    const at = Array.from({ length: total }, () => []);
+    for (const part of SCORE_PARTS) if (!sc[part].mute)
+      for (const nt of partNotes(sc[part].bars))
+        at[nt.col].push({ lane: part, mids: [partMidi(sc, part, tonic, nt.semi)], dur: nt.dur });
+    if (!sc.chords.mute) for (const ch of chordSpans(sc.chords.bars)) {
+      const v = chordVoicing(ch.r, ch.q, tonic);
+      for (const h of chordHits(sc, ch)) if (h.col < total)
+        at[h.col].push({ lane: "chords", mids: h.arp == null ? v : [v[h.arp]], dur: h.dur, roll: h.arp == null ? 0.012 : 0 });
+    }
+    const play = (lane, t, midi, dur) => {
+      const instr = sc[lane].instr, dest = outs[lane];
+      const g = lane === "chords" ? 0.32 : 0.55;
+      if (real && isGM(instr) && sampler.ready(instr) && sampler.play(instr, t, midi, g, dur, dest)) return;
+      const kind = isGM(instr) ? (FAM_LEAD[gmFam(instr)] || "ep") : instr;
+      // a sampled bass falling back to its synth stand-in needs the bass lift too, or it vanishes
+      const lift = SCORE_SYNTH_LIFT[kind] || (lane === "bass" ? 2.2 : lane === "chords" ? 0.7 : 1);
+      leadNote(ctx, t, midi, dur, kind, false, dest, { lvl: lift });
+    };
+    const startCol = Math.max(0, Math.min(total - 1, fromBar * cols));
+    let col = startCol, next = 0;
+    const m = { ctx, timer: null, score: true };
+    const tick = () => {
+      if (metroRef.current !== m) return;
+      if (m.ctx.state === "suspended") m.ctx.resume();
+      const colDur = 60 / (bpmRef.current || 120) / sc.sub;
+      while (next < ctx.currentTime + 0.12) {
+        if (col >= total) {
+          if (!scoreLoopRef.current) {               // the end: let the room ring, then stop
+            clearInterval(m.timer); m.timer = null;
+            setTimeout(() => { if (metroRef.current === m) stopMetro(); }, Math.max(0, next - ctx.currentTime) * 1000 + 1800);
+            return;
+          }
+          col = startCol;
+        }
+        for (const e of at[col]) e.mids.forEach((md, j) => play(e.lane, next + j * (e.roll || 0), md, e.dur * colDur * 0.97));
+        const c = col;
+        setTimeout(() => { if (metroRef.current === m) setScorePos(c); }, Math.max(0, next - ctx.currentTime) * 1000);
+        col++; next += colDur;
+      }
+    };
+    metroRef.current = m;
+    setPlaying(true);
+    // give real samples a moment to arrive; whatever is not ready in time plays on the synth voices
+    const loads = real ? [...new Set([sc.treble.instr, sc.bass.instr, sc.chords.instr])].filter(isGM).map(k => sampler.load(k)) : [];
+    Promise.race([Promise.all(loads), new Promise(r => setTimeout(r, 2500))]).then(() => {
+      if (metroRef.current !== m) return;
+      next = ctx.currentTime + 0.1;
+      m.timer = setInterval(tick, 25);
+      tick();
+    });
+  };
   /* The Session view's own transport. It shares the arrangement's metronome/audio-graph plumbing
      (there is only ever one AudioContext playing) but none of its bar pointer: startMetro(0)'s
      own stopMetro() clears sessionModeRef first, so it is set *after* — every track then resolves
@@ -5342,6 +5819,7 @@ export default function ProgressionWheel() {
       sessionTracks.forEach(tr => { if (tr.clips[0]) launchSessionClip(tr.id, tr.clips[0].id); });
       return;
     }
+    if (tab === "score") { startScore(scoreSel != null ? scoreSel : 0); return; }
     if (tab === "sketch") {
       loopRef.current = { groove: true, len: grooveInst.nbars };
       setLoopSec(GROOVE);
@@ -5745,6 +6223,26 @@ export default function ProgressionWheel() {
     a.href = url; a.download = songFile(ext);
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+
+  /* The Score tab as a MIDI file: melody, bass and chords on their own named tracks, in the
+     score's own time signature and the song's key signature, ready to open in a DAW or notation app. */
+  const exportScoreMidi = () => {
+    if (scoreEmpty(score)) { setIoNote("The score is empty — write some notes or chords first."); return; }
+    const parts = scoreMidiParts(score, tonic);
+    const n = scoreBars(score);
+    const rel = (tonic + MODES[effMode].rel) % 12;
+    const bars = Array.from({ length: n }, () => ({ chord: { root: tonic, quality: "maj" } }));
+    const mel = [
+      { cols: parts.treble, program: programOf(score.treble.instr), name: "Melody" },
+      { cols: parts.bass, program: programOf(score.bass.instr), name: "Bass" },
+    ];
+    download(midiBytes(effBpm, score.beats, bars, () => null, mel, kit, score.sub, null, {
+      skipChords: true, sharps: MAJOR_SIG[((rel % 12) + 12) % 12], minor: MODES[effMode].family === "minor",
+      pad: parts.chordNotes.length ? { notes: parts.chordNotes, program: programOf(score.chords.instr) } : null,
+      padName: "Chords",
+    }), "audio/midi", "mid");
+    setIoNote(`Score exported — ${n} bar${n === 1 ? "" : "s"}, melody, bass and chords on their own tracks.`);
   };
 
   /* Everything both MIDI exports need: the bars, one column list per part, the per-bar drum
@@ -6497,7 +6995,7 @@ export default function ProgressionWheel() {
     edits: ovMap, inserts: insList, quals: qmap, removed: remList,
     order: order.key === editKey ? order.list : null,
     melos: melos.progId === progId ? melos : null,
-    session: sessionTracks, voices,
+    session: sessionTracks, voices, score,
   });
   /* ---- undo / redo ----
      One snapshot of the song document per change, taken from a debounced effect rather than at
@@ -6510,7 +7008,7 @@ export default function ProgressionWheel() {
       kit, pump, bass, bassVoice, secBass, perc, secPerc, pad, secPad, chordTex, secChordTex,
       secBassPat, secPercPat, secPadVoice, secPartOut, secTrackLayers, secBassBeat, secPercBeat, secPadBeat, secChordBeat, trackFx, percKit, fxRack, secFx,
       secKit, secBassVoice, secPercKit, secChordInstr, secChordPat,
-      secMove, secTrans, secBeat, secNar, delayId, gridSt, effBpm, selStruct, contrast, sketchArr, ovMap, insList, qmap, remList, order, melos, sessionTracks, voices]);
+      secMove, secTrans, secBeat, secNar, delayId, gridSt, effBpm, selStruct, contrast, sketchArr, ovMap, insList, qmap, remList, order, melos, sessionTracks, voices, score]);
   const lastDocRef = useRef(null);
   useEffect(() => {
     if (docJson == null) return;
@@ -6821,6 +7319,8 @@ export default function ProgressionWheel() {
     setSessionTracks(Array.isArray(s.session) ? s.session : []);
     // absent in sketches saved before the voice editor existed — those just have none
     setVoices(Array.isArray(s.voices) ? s.voices : []);
+    // absent in sketches saved before the Score tab existed — those get an empty score
+    setScore(songScore(s)); setScoreSel(null); setScoreView(v => ({ ...v, from: 0 }));
     setMelSel({ key:"", layer:0, notes:{} }); setNarUndo(null); setVaryIn({});
     setIoNote("Loaded “" + s.name + "”.");
   };
@@ -6868,6 +7368,7 @@ export default function ProgressionWheel() {
     setSecTrackLayers({}); setTrackTab({});
     // melodies, the narrative dials, and the per-section writing state that pointed at them
     setMelos({ progId:"", secs:{} }); setSecNar({}); setNarSel({ key:"", id:"" }); setNarUndo(null);
+    setScore(newScore(barBeats)); setScoreSel(null); setScoreView(v => ({ ...v, from: 0 }));
     setVarySt({ key:"", val:1 }); setNarSyncSt({ key:"", val:0 }); setNarInSt({ key:"", val:false });
     setVaryIn({}); setSyncIn({}); setLiftSt({}); setRiffSeed({});
     setMelSel({ key:"", layer:0, notes:{} }); setMelTab({}); setSugSel({}); setRhySel({});
@@ -9572,6 +10073,14 @@ export default function ProgressionWheel() {
         .sessgridcell.on { border-color:var(--line-3); }
         .sessgridcell:hover { border-color:var(--line-4); }
         .mcell.bt { border-left:1px solid var(--line-2); }
+        .mcell.soff:not(.on) { background:var(--sunk); }
+        .mnote.soff { opacity:.6; font-style:italic; }
+        .mnote.stonic { color:var(--ink-serif); font-weight:700; }
+        .mcell.scell { height:20px; position:relative; overflow:visible; }
+        .scell .sclbl { position:absolute; left:2px; top:2px; font-size:var(--fs-xs); font-weight:700; white-space:nowrap; pointer-events:none; z-index:1; }
+        .mbar.sbar { cursor:pointer; background:var(--line); color:var(--muted); text-align:left; padding-left:4px; }
+        .mbar.sbar.on { background:var(--ink-serif); color:var(--surface); }
+        .mini.schip.on { outline:2px solid var(--ink-serif); outline-offset:1px; }
         .mcell.mv { touch-action:none; }
         .mscroll.mvmode { user-select:none; -webkit-user-select:none; touch-action:none; }
         .mcell.msel { outline:2px solid var(--blue); outline-offset:-1px; box-shadow:inset 0 0 0 2px rgba(110,168,255,.35); }
@@ -9719,9 +10228,10 @@ export default function ProgressionWheel() {
           <button className={"playbtn" + (playing ? " on" : "")}
             title={tab === "sketch" ? "Play or stop the groove loop (space bar) — the Sketch tab plays its groove, not the song"
               : tab === "session" ? "Start or stop the Session transport (space bar) — launches whatever clips are armed, not the song"
+              : tab === "score" ? "Play or stop the written-out score (space bar) — from the selected bar, or the top"
               : "Play or stop (space bar)"}
             onClick={playTransport}>
-            {playing ? "■ Stop" : tab === "sketch" ? "▶ Groove" : tab === "session" ? "▶ Session" : "▶ Play"}
+            {playing ? "■ Stop" : tab === "sketch" ? "▶ Groove" : tab === "session" ? "▶ Session" : tab === "score" ? "▶ Score" : "▶ Play"}
           </button>
           <div className="row" style={{ gap:7, alignItems:"center" }}>
             <button className="mini" onClick={() => nudgeBpm(-5)} title="Slower (⇧[)">−5</button>
@@ -10699,6 +11209,8 @@ export default function ProgressionWheel() {
         })()}
 
         {/* ---- Save: naming, keeping, sharing — and judging cold ---- */}
+        {tab === "score" && scorePanel()}
+
         {tab === "save" && <div className="panel">
           <div className="row" style={{ marginTop:12, gap:8 }}>
             <input className="txt" placeholder="Sketch name…" value={sketchName}

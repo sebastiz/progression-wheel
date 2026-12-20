@@ -1,4 +1,5 @@
 import { LAYER_FX } from "./melody.js";
+import { packScore, unpackScore } from "./score.js";
 /* song — one serialisable document for a whole song, used by both sketch save/load and the
    shareable link. Melodies used to be session-only, so a saved sketch came back with the chords
    and none of the tune; they live here now, in a form compact enough to sit in a URL.
@@ -99,11 +100,14 @@ function makeSong(s) {
     bpm: s.bpm, selStruct: s.selStruct, contrast: s.contrast, sketchArr: s.sketchArr,
     edits: s.edits, inserts: s.inserts, quals: s.quals, removed: s.removed, order: s.order,
     melos: packMelos(s.melos), session: s.session, voices: s.voices,
+    // the Score tab's written-out song; absent (null) while it is untouched
+    score: packScore(s.score),
   };
 }
 // melodies and drum bars read back out; everything else is already in its final shape
 const songMelos = doc => unpackMelos(doc && doc.melos);
 const songBeats = doc => unpackBeats(doc && doc.secBeat);
+const songScore = doc => unpackScore(doc && doc.score);
 
 /* ===== link encoding =====
    JSON → deflate (native CompressionStream, no library) → base64url. Falls back to plain base64
@@ -141,4 +145,4 @@ async function decodeSong(str) {
   } catch (e) { return null; }
 }
 
-export { packBars, unpackBars, packMelos, unpackMelos, packBeats, unpackBeats, makeSong, songMelos, songBeats, encodeSong, decodeSong, b64url, unb64url };
+export { packBars, unpackBars, packMelos, unpackMelos, packBeats, unpackBeats, makeSong, songMelos, songBeats, songScore, encodeSong, decodeSong, b64url, unb64url };

@@ -1,10 +1,10 @@
 # User Guide
 
-The app is five tabs of panels. Everything downstream updates live when anything upstream changes.
+The app is a row of tabs of panels. Everything downstream updates live when anything upstream changes.
 
 ## Finding things
 
-The app is in five tabs, under the transport bar:
+The app is in tabs, under the transport bar:
 
 - **Write** — key, how many chords, mode, genre, feeling, the wheel, the chord strip, the stave and
   the songs that use this progression.
@@ -23,6 +23,8 @@ The app is in five tabs, under the transport bar:
   so a groove edited later is still heard everywhere it hasn't been overridden.
 - **Arrange** — the song structure, the melodic narrative, the arrangement strip with its automation
   lanes, every section's melodies, and the exports.
+- **Score** — a whole song written out bar by bar, for when the song is not a loop: a treble part
+  for the melody, a bass part, and a chord lane on the bass clef. See [The Score tab](#the-score-tab).
 - **Save** — naming a sketch, saving it, sharing a link, loading one back, and the **☕ Morning
   review**: every saved sketch played back to back, cold, with a keep / rework / kill verdict tap
   on each. Your current song is stashed first and restored when the queue ends — the test that
@@ -123,6 +125,41 @@ Turns the song into readable music. **Show score**, then choose **Piano** or **G
   playable shapes).
 - The score follows the selected **song structure** if one is chosen, otherwise the loop, and it
   redraws live as you edit chords, reorder them, change key or sketch a melody.
+
+## The Score tab
+
+The rest of the app is built round the chord loop. The **🎶 Score** tab is for a song that runs from
+start to finish instead: a grand staff with a **treble** part, a **bass** part, and a **chord lane**
+on the bass clef.
+
+- **Writing notes.** The two grids work exactly like the melody grid — click or press and drag to
+  draw, start a stroke on a note to rub out, tap on a phone. The same pitch in neighbouring cells is
+  one held note. Each grid shows two octaves of the key's notes; **♯♭ Chromatic** shows all twelve
+  for the odd note outside the key (a row that already has a note on it always shows).
+- **Chords on the bass clef.** The palette above the chord lane is the chords the chord picker holds,
+  coloured by function. Pick one and tap the lane where it should start: it rings until the next
+  chord, or until a **✕ Stop**, across barlines — one chord at the top of a bar holds the whole bar.
+  Tap it again with the same chord picked to remove it. **⤵ Fill with the progression** lays the loop
+  along the lane, one chord a bar, from the selected bar (or bar 1) to the end. The chord **style**
+  plays it held, on every beat, or broken as an arpeggio, and it is voiced low, on the bass staff.
+- **Bars.** **＋ 1 / ＋ 4 / ＋ 8** add bars at the end (they start silent). Tap a bar number above the
+  grids to select it: insert a bar before or after it, **⧉ Duplicate** it (or **⧉ last 4** — the four
+  bars ending at it, for a repeated phrase), clear it, move it with **◀ ▶**, or delete it. The grids
+  show 4, 8 or 16 bars at a time; **◀ ▶** pages through, and playback turns the page for you.
+- **Time and grid.** The score has its own time signature (2/4 to 6/4) and an eighth or sixteenth
+  grid. Changing either keeps every note on its beat.
+- **Sound.** Each part has its own instrument, octave (**8vb / 8va**), level and mute. A muted part
+  stays written and drops out of the sound, the staff and the MIDI file.
+- **Playing.** **▶ From the top**, or select a bar and **▶ From bar N**; the transport's Play and the
+  space bar do the same on this tab, at the song's tempo. **🔁 Loop** goes back round to where it
+  started.
+- **The staff.** **𝄞 Staff** draws the score underneath as you write — the melody on the treble
+  staff, the bassline and the chords (in gold) on the bass staff, chord symbols and bar numbers above.
+- **⬇ MIDI** exports melody, bass and chords on named tracks, in the score's time signature and the
+  song's key signature.
+
+The score is written in the song's key, so changing key transposes it with everything else. It saves
+with a sketch, travels in a share link and undoes with ⌘Z like any other edit.
 
 ## Song structures
 
