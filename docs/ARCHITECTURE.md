@@ -25,6 +25,7 @@ DAG, so any module can be read (or tested) without loading the app:
 | `src/zip.js` | a store-only ZIP writer, for the stem archive | — |
 | `src/export-state.js` | the "Export for Claude" settings snapshot — shaping, naming, sanitising | theory, patterns, melody, audio |
 | `src/arrange.js` | editing a song's arrangement, carrying melodies through it, automation lanes | — |
+| `src/score.js` | the Score tab's written-out song — bar operations, held-note and chord-span reading, staff bars, packing | theory |
 | `src/progression-wheel.jsx` | the component, the fingering diagrams and the score | all of the above |
 
 Because the modules are plain ESM with no JSX, `npm test` imports them directly — no build step and

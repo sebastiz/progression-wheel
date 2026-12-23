@@ -1,6 +1,27 @@
 # Changelog
 
 ## Unreleased
+- **A Score tab, for writing a whole song rather than a loop.** Everything else in the app is built
+  round the chord loop and the sections that repeat it, which is how dance music is made and not how
+  most songs are. The new **🎶 Score** tab is a song written out bar by bar on a grand staff: a
+  **treble** part for the melody, a **bass** part for the bassline, and a **chord lane** on the bass
+  clef that places any chord the chord picker holds — pick it from the palette, tap where it starts,
+  and it rings until the next chord or a ✕ Stop. **⤵ Fill with the progression** lays the loop along
+  the lane a chord a bar as a starting point. Notes are painted exactly as on the melody grid (press
+  and drag to draw, start on a note to rub out, neighbouring cells of one pitch are one held note),
+  over two octaves per part, with a **♯♭ Chromatic** view for the notes outside the key.
+  There is no bar limit worth meeting (512): **＋ 1 / ＋ 4 / ＋ 8** add bars at the end, and tapping a bar
+  number inserts a bar before or after it, duplicates it (or the four bars ending at it), clears,
+  moves or deletes it. Each part has its own sound, octave, level and mute; the chord lane plays
+  held, on the beat or broken. Time signature (2/4–6/4) and an eighth or sixteenth grid are the
+  score's own, and changing either keeps every note on its beat. ▶ plays it on its own transport
+  (from the top or from the selected bar, with 🔁 loop), the staff underneath draws it as you write,
+  and **⬇ MIDI** exports melody, bass and chords on named tracks. The score is in the song's key —
+  change key and it transposes with everything else — and it saves, shares and undoes with the rest
+  of the song. Songs saved before it load with an empty score; an untouched score adds nothing to a
+  link. The logic is `src/score.js`, plain and tested like the other modules, and `npm test` now
+  also rejects a component-local name that shadows one of its imports — the mistake that blanks the
+  page the first time the shadowed path runs.
 - **One arrangement that fits all dance tracks, because there is one.** The catalogue had grown to
   sixty-nine dance running orders, and a fair objection to it is that it looks like sixty-nine
   answers to a question that mostly has one. Classify every row of every dance template by what it

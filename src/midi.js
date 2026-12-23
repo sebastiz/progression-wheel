@@ -147,7 +147,7 @@ function midiBytes(bpm, beatsPerBar, bars, drumPat, melParts, kit, sub = 2, chor
     return arr;
   };
   const bassT = noteTrack(meta.bass, 11, "Bass");
-  const padT = noteTrack(meta.pad, 12, "Pad");
+  const padT = noteTrack(meta.pad, 12, meta.padName || "Pad");
   const bassExtraT = (meta.bassExtra || [])
     .map((spec, i) => noteTrack(spec, 11, "Bass " + (NAMES[i + 1] || (i + 2)))).filter(Boolean);
   const padExtraT = (meta.padExtra || [])
@@ -191,7 +191,7 @@ function midiBytes(bpm, beatsPerBar, bars, drumPat, melParts, kit, sub = 2, chor
     const m = buildMelo(cols, 0x90 | ch, 0x80 | ch, (part && part.gain) == null ? 1 : part.gain);
     if (!m.has) return m;
     // name the track and voice it, so a DAW opens the arrangement already assigned
-    const label = [...("Part " + (NAMES[p] || p + 1))].map(c => c.charCodeAt(0));
+    const label = [...((part && part.name) || ("Part " + (NAMES[p] || p + 1)))].map(c => c.charCodeAt(0));
     const head = [...vlq(0), 0xff, 0x03, label.length, ...label];
     if (part && part.program != null) head.push(...vlq(0), 0xc0 | ch, part.program & 0x7f);
     return { ...m, arr: [...head, ...m.arr] };

@@ -20,8 +20,9 @@ import * as als from "../src/als.js";
 import * as alsFx from "../src/als-fx.js";
 import * as exportState from "../src/export-state.js";
 import * as hook from "../src/hook.js";
+import * as scoreMod from "../src/score.js";
 
-const M = { ...theory, ...patterns, ...audio, ...midiMod, ...melody, ...song, ...wav, ...progs, ...zip, ...arrange, ...arrTpl, ...trackPresets, ...als, ...alsFx, ...exportState, ...hook };
+const M = { ...theory, ...patterns, ...audio, ...midiMod, ...melody, ...song, ...wav, ...progs, ...zip, ...arrange, ...arrTpl, ...trackPresets, ...als, ...alsFx, ...exportState, ...hook, ...scoreMod };
 // the component source, read as text for the shape guard at the end
 const code = readFileSync("src/progression-wheel.jsx", "utf8");
 
@@ -4302,7 +4303,7 @@ console.log(`drum patterns: ${drum16} at sixteenths`);
    declares something but forgets to export it, and the component referencing a module's symbol
    without importing it (esbuild assumes it's a global and says nothing). Both are cheap to check. */
 {
-  const MODS = ["theory.js", "progressions.js", "patterns.js", "audio.js", "midi.js", "pitch.js", "melody.js", "song.js", "wav.js", "zip.js", "arrange.js", "arrange-templates.js", "track-presets.js", "als.js", "als-template.js", "progressions.js", "export-state.js", "hook.js"];
+  const MODS = ["theory.js", "progressions.js", "patterns.js", "audio.js", "midi.js", "pitch.js", "melody.js", "song.js", "wav.js", "zip.js", "arrange.js", "arrange-templates.js", "track-presets.js", "als.js", "als-template.js", "progressions.js", "export-state.js", "hook.js", "score.js"];
   const strip = t => t
     .replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(?<![:\w])\/\/[^\n]*/g, " ")
     .replace(/"(?:[^"\\\n]|\\.)*"/g, '""').replace(/'(?:[^'\\\n]|\\.)*'/g, "''")
@@ -4342,6 +4343,13 @@ console.log(`drum patterns: ${drum16} at sixteenths`);
     for (const n of mm[1].split(",")) imported.add(n.trim());
   const usedNames = new Set(strip(code.replace(/^import [^\n]*$/gm, "")).match(/[A-Za-z_$][\w$]*/g) || []);
   const localNames = declared(code);
+  /* An import the component also declares for itself is shadowed inside it — the import is never
+     reached, and a call to it calls the local instead. Nothing fails at build time; the page goes
+     blank the first time that path runs ("x is not a function"). */
+  // at any depth: the component's own body is indented, which `declared` (top level only) skips
+  const anyDepth = new Set([...code.matchAll(/^\s*(?:const|let|var|function)\s+([A-Za-z_$][\w$]*)/gm)].map(mm => mm[1]));
+  for (const n of imported) if (anyDepth.has(n))
+    problems.push(`progression-wheel.jsx declares \`${n}\` locally, shadowing the import of the same name`);
   // A module may keep private helpers; what matters is only what the component reaches for.
   for (const n of usedNames) {
     if (localNames.has(n)) continue;
@@ -4392,6 +4400,74 @@ console.log(`drum patterns: ${drum16} at sixteenths`);
   }
   console.log(`module seams: ${MODS.length} modules, ${exported.size} exports, ${imported.size} imported by the component`);
 }
+
+/* ---- the Score tab ----
+   A written-out song: bars added and removed anywhere, every lane moving together, nothing mutating
+   the score it was handed, and a round trip through a saved sketch losing nothing. */
+{
+  const S = scoreMod;
+  const fresh = S.newScore(4, 2, 8);
+  if (S.packScore(fresh) !== null) problems.push("score: an untouched score should pack to nothing");
+  let sc = S.addBars(fresh, 4);
+  if (S.scoreBars(sc) !== 12 || S.scoreBars(fresh) !== 8) problems.push("score: addBars should append without touching the original");
+  if (sc.chords.bars.length !== 12 || sc.bass.bars.length !== 12) problems.push("score: addBars must grow every lane together");
+  sc.treble.bars[0][0].push(4); sc.treble.bars[0][1].push(4); sc.bass.bars[2][3].push(7);
+  sc.chords.bars[0][0] = "0:maj"; sc.chords.bars[1][4] = "9:min"; sc.chords.bars[3][0] = "x";
+  const before = JSON.stringify(sc);
+  const ops = [S.duplicateBars(sc, 0, 2), S.removeBars(sc, 1, 1), S.clearBars(sc, 0, 1), S.moveBar(sc, 0, 3),
+    S.addBars(sc, 2, 1), S.setScoreMeter(sc, 3, 4)];
+  if (JSON.stringify(sc) !== before) problems.push("score: a bar operation mutated the score it was handed");
+  if (S.scoreBars(ops[0]) !== 14 || ops[0].chords.bars[3][4] !== "9:min") problems.push("score: duplicateBars should copy a run straight after itself");
+  if (S.scoreBars(S.removeBars(S.newScore(4, 2, 1), 0, 1)) !== 1) problems.push("score: the last bar cannot be removed");
+  if (ops[3].chords.bars[3][0] !== "0:maj") problems.push("score: moveBar should carry the chord lane with the bar");
+  {
+    const rung = S.newScore(4, 2, 2); rung.chords.bars[0][0] = "0:maj";
+    const grown = S.addBars(rung, 4);
+    if (grown.chords.bars[2][0] !== "x" || S.chordSpans(grown.chords.bars)[0].dur !== 16)
+      problems.push("score: bars appended after a ringing chord should open on a stop");
+    if (S.addBars(rung, 1, 1).chords.bars[1][0] !== "") problems.push("score: a bar inserted mid-score should carry the chord before it");
+  }
+  const up = S.unpackScore(JSON.parse(JSON.stringify(S.packScore(sc))));
+  if (JSON.stringify(up) !== JSON.stringify(sc)) problems.push("score: pack → unpack is not lossless");
+  const doc = M.makeSong({ progId: "pop", score: sc });
+  if (JSON.stringify(M.songScore(JSON.parse(JSON.stringify(doc)))) !== JSON.stringify(sc))
+    problems.push("score: the score does not survive a saved song");
+  if (S.scoreBars(M.songScore({ progId: "pop" })) !== 8) problems.push("score: a song saved before the Score tab should load an empty score");
+  // a held note is one note; a chord rings until the next token, across barlines
+  const notes = S.partNotes(sc.treble.bars);
+  if (notes.length !== 1 || notes[0].dur !== 2) problems.push("score: adjacent cells of one pitch should read as one held note");
+  const spans = S.chordSpans(sc.chords.bars);
+  if (spans.length !== 2 || spans[0].dur !== 12 || spans[1].col !== 12 || spans[1].dur !== 12)
+    problems.push(`score: chord spans wrong — ${JSON.stringify(spans)}`);
+  // finer grid keeps a held note held, coarser drops off-grid cells, and the round trip is the same
+  const fine = S.setScoreMeter(sc, 4, 4);
+  if (S.partNotes(fine.treble.bars)[0].dur !== 4) problems.push("score: eighths → sixteenths should keep a held note's length");
+  if (JSON.stringify(S.setScoreMeter(fine, 4, 2)) !== JSON.stringify(sc)) problems.push("score: 8ths → 16ths → 8ths should come back unchanged");
+  // the left hand sits on the bass staff
+  for (let r = 0; r < 12; r++) for (const q of ["maj", "min", "dom", "maj7", "m9", "dom9"]) {
+    const v = S.chordVoicing(r, q, 7);
+    if (Math.min(...v) < 40 || Math.max(...v) > 66) problems.push(`score: ${r}:${q} voiced out of the bass clef: ${v}`);
+  }
+  // the styles play what they say, and inside the chord's span
+  for (const [style] of S.SCORE_CHORD_STYLES) {
+    const hits = S.chordHits({ ...sc, chords: { ...sc.chords, style } }, spans[0]);
+    const end = Math.max(...hits.map(h => h.col + h.dur));
+    if (hits[0].col !== 0 || end !== 12) problems.push(`score: ${style} hits leave the chord's span`);
+  }
+  // every voice is one the app can play
+  for (const [lane, list] of Object.entries(S.SCORE_VOICES))
+    for (const [id] of list) if (!M.isGM(id) && !M.LEAD_SPECS[id]) problems.push(`score: ${lane} voice ${id} is neither a sample nor a synth voice`);
+  // and the staff view lines up with the bars
+  const meas = S.scoreStaffBars(sc, 0, (r, q) => r + q);
+  if (meas.length !== 12 || meas[1].names[0] !== "0maj" || !meas[2].bas.length) problems.push("score: staff measures misaligned");
+  const midi = M.midiBytes(120, 4, Array.from({ length: 12 }, () => ({ chord: { root: 0, quality: "maj" } })), () => null,
+    [{ cols: S.scoreMidiParts(sc, 0).treble, program: 0, name: "Melody" }], "acoustic", 2, null,
+    { skipChords: true, pad: { notes: S.scoreMidiParts(sc, 0).chordNotes, program: 0 }, padName: "Chords" });
+  const txt = String.fromCharCode(...midi);
+  if (!txt.includes("Melody") || !txt.includes("Chords")) problems.push("score: the MIDI tracks are not named");
+  console.log(`score: ${S.scoreBars(sc)} bars, ${spans.length} chords, bar ops pure, save round-trips`);
+}
+
 
 console.log(problems.length ? `\n✗ ${problems.length} PROBLEM(S):\n` + problems.map(p => "  - " + p).join("\n")
                             : "\n✓ all audio checks passed");
