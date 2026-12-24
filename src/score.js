@@ -1,4 +1,4 @@
-import { chordIvs } from "./theory.js";
+import { MODES, chordIvs } from "./theory.js";
 /* score — the Score tab: a song written out bar by bar on a grand staff, rather than a loop.
 
    Everything else in the app is built round the chord loop and the sections that repeat it, which
@@ -11,7 +11,8 @@ import { chordIvs } from "./theory.js";
    of pitches, and the same pitch in neighbouring cells is one held note. A pitch is a semitone
    above the part's own base (the key's tonic in that part's register), so changing key transposes
    the whole score with the rest of the song — and a chromatic note can still be written, unlike on
-   the diatonic melody grid, because a song needs the odd one.
+   the diatonic melody grid, because a song needs the odd one. The score remembers which mode it was
+   written in (`mode`), so changing mode moves its notes to the new scale too: see scoreInMode.
 
    The chord lane is one token per column: "" for nothing new, "x" for silence, or "r:q" — a root
    in semitones above the tonic and a chord quality — taken from the chords the chord picker holds.
@@ -132,6 +133,25 @@ function setScoreMeter(sc, beats, sub) {
   return { ...mapLanes(sc, remap), beats, sub };
 }
 
+/* The score in another mode. Every note keeps its scale degree — the third of C major becomes the
+   third of C minor — and the five notes outside the old scale pair off, in order, with the five
+   outside the new one. That makes it a one-to-one swap of the twelve semitones, so two notes never
+   land on each other and going back to the first mode gives back exactly what was written. A score
+   that has no mode yet is simply taken to be in this one. The chord lane is left alone, as the
+   loop's own chords are: the mode is the scale the melody is written against. */
+function scoreInMode(sc, mode) {
+  if (sc.mode === mode) return sc;
+  if (!MODES[sc.mode] || !MODES[mode]) return { ...sc, mode };
+  const order = id => {
+    const inn = MODES[id].semis;
+    return [...inn, ...[...Array(12).keys()].filter(s => !inn.includes(s))];
+  };
+  const from = order(sc.mode), to = order(mode);
+  const move = s => 12 * Math.floor(s / 12) + to[from.indexOf(((s % 12) + 12) % 12)];
+  const part = p => ({ ...p, bars: p.bars.map(b => b.map(c => c.map(move))) });
+  return { ...sc, mode, treble: part(sc.treble), bass: part(sc.bass) };
+}
+
 /* ---- reading the parts out ---- */
 const partBase = (part, tonic) => (part === "bass" ? 36 + tonic : (tonic >= 7 ? 48 : 60) + tonic);
 const partMidi = (sc, part, tonic, semi) => partBase(part, tonic) + 12 * (sc[part].oct || 0) + semi;
@@ -240,7 +260,8 @@ function packScore(sc) {
   if (!sc) return null;
   const p = packScoreRaw(sc);
   // an untouched score costs nothing in a link or a saved sketch
-  return JSON.stringify(p) === UNTOUCHED ? null : p;
+  if (JSON.stringify(p) === UNTOUCHED) return null;
+  return sc.mode ? { ...p, k: sc.mode } : p;
 }
 function packScoreRaw(sc) {
   return {
@@ -267,6 +288,7 @@ function unpackScore(p) {
     treble: part(p.t, base.treble), bass: part(p.l, base.bass),
     chords: { bars: chordBars, instr: h.i || base.chords.instr, vol: h.v == null ? base.chords.vol : h.v,
       mute: !!h.m, style: SCORE_CHORD_STYLES.some(([k]) => k === h.y) ? h.y : "hold" },
+    ...(MODES[p.k] ? { mode: p.k } : {}),
   };
 }
 
@@ -312,4 +334,4 @@ function chordHits(sc, ch) {
   return out;
 }
 
-export { SCORE_BEATS, SCORE_CHORD_STYLES, SCORE_MAX_BARS, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, blankScoreBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, moveBar, newScore, packScore, parseChordTok, partBase, partMidi, partNotes, removeBars, scoreBars, scoreCols, scoreEmpty, scoreMidiParts, scoreStaffBars, setScoreMeter, unpackScore };
+export { SCORE_BEATS, SCORE_CHORD_STYLES, SCORE_MAX_BARS, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, blankScoreBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, moveBar, newScore, packScore, parseChordTok, partBase, partMidi, partNotes, removeBars, scoreBars, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, setScoreMeter, unpackScore };

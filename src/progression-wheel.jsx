@@ -8,7 +8,7 @@ import { midiBytes, parseMidiMelody } from "./midi.js";
 import { ALS_COLORS, alsBytes } from "./als.js";
 import { REC_SOURCES, hzToMidiF, recDetectPitch, recToEvents, recTrackNotes } from "./pitch.js";
 import { decodeSong, encodeSong, makeSong, songBeats, songMelos, songScore, unpackBeats } from "./song.js";
-import { SCORE_BEATS, SCORE_CHORD_STYLES, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, moveBar, newScore, parseChordTok, partMidi, partNotes, removeBars, scoreBars, scoreCols, scoreEmpty, scoreMidiParts, scoreStaffBars, setScoreMeter } from "./score.js";
+import { SCORE_BEATS, SCORE_CHORD_STYLES, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, moveBar, newScore, parseChordTok, partMidi, partNotes, removeBars, scoreBars, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, setScoreMeter } from "./score.js";
 import { LSEP, ARPS, ARP_BY_ID, ARP_RATES, GATES, GATE_BY_ID, MEL_GRIDS, gridSub, hash01, layerFx, LAYER_DEFAULT_INSTR, LAYER_DEFAULT_OCT, LAYER_DEFAULT_VOL, LAYER_INK, LAYER_NAMES, LAYER_OCT_MAX, LAYER_OCT_MIN, MAX_LAYERS, MELODY_PATTERNS, MOD_GROUPS, MODS, MOD_BY_KEY, LFO_RATES, ECHO_TIMES, euclidHit, modOf, modCount, NARRATIVES, RHYTHMS, ROLE_RHYTHM, blankBars, layerGain, rescaleBar, rhythmSpots, varyBars, varyPass, varyWithin, varyWithinPick, varyWhole, VARIATIONS, DECORATE_VARIATIONS, decorateSection, REARRANGE_VARIATIONS, shufflePitches, RESHAPE_TYPES, partMoveOf, DRUM_MOVES, fillHitAt } from "./melody.js";
 import { SYNC_LEVELS, bassRiffBars, hookPool, hookReport, mutateHook, riffShapeName, syncopateBars } from "./hook.js";
 import { makeZip, safeName } from "./zip.js";
@@ -776,7 +776,7 @@ export default function ProgressionWheel() {
   const [melos, setMelos] = useState({ progId:"", secs:{} }); // per-section melodies, chord-anchored
   /* The Score tab: a song written out bar by bar (treble, bass and a chord lane on the bass clef),
      apart from the loop. Saved, shared and undone with the rest of the song; see score.js. */
-  const [score, setScore] = useState(() => newScore());
+  const [scoreRaw, setScoreRaw] = useState(() => newScore());   // read it through `score`, below effMode
   const [scoreView, setScoreView] = useState({ from: 0, len: 8 });   // the bars the grids show
   const [scoreSel, setScoreSel] = useState(null);     // the selected bar, for the bar tools and ▶ from here
   const [scoreChord, setScoreChord] = useState("");   // the chord-lane token being placed
@@ -922,6 +922,10 @@ export default function ProgressionWheel() {
   const fnMap = modeFamily(prog.mode) === "minor" ? FUNC_MINOR : FUNC_MAJOR;
   // the scale/tonal context — follows the progression's own mode unless the Mode selector overrides it
   const effMode = mode || modeId(prog.mode);
+  /* The score, always in the mode in force. Derived rather than rewritten by an effect, so a change
+     of mode and the notes it moves are one step to undo; an edit starts from the notes on screen. */
+  const score = useMemo(() => scoreInMode(scoreRaw, effMode), [scoreRaw, effMode]);
+  const setScore = fn => setScoreRaw(sc => fn(scoreInMode(sc, effMode)));
   // catalogue loops whose own mode is the chosen one — offered when the wheel's loop doesn't match the mode
   const modeMatchProgs = Object.keys(PROGRESSIONS).filter(id => modeId(PROGRESSIONS[id].mode) === effMode);
   const loadedMatchesMode = modeId(prog.mode) === effMode;
@@ -3410,6 +3414,20 @@ export default function ProgressionWheel() {
     }));
   }, [tab, scoreStaff, score, tonic, scorePalette]);   // eslint-disable-line react-hooks/exhaustive-deps
 
+  // the key and mode menus, shared by the Write tab and the Score tab
+  const keyOptions = Array.from({ length: 12 }, (_, s) => <option key={s} value={s}>{spell(s, s, effMode)}</option>);
+  const modeOptions = (<>
+    <option value="">Auto — {MODES[modeId(prog.mode)].short}</option>
+    <optgroup label="Fits this progression">
+      {MODE_IDS.filter(id => MODES[id].family === modeFamily(prog.mode))
+        .map(id => <option key={id} value={id}>{MODES[id].label}</option>)}
+    </optgroup>
+    <optgroup label="Cross-family — adds tension">
+      {MODE_IDS.filter(id => MODES[id].family !== modeFamily(prog.mode))
+        .map(id => <option key={id} value={id}>{MODES[id].label}</option>)}
+    </optgroup>
+  </>);
+
   /* ---- the Score tab's page ---- */
   const scorePanel = () => {
     const from = Math.min(scoreView.from, Math.max(0, scoreN - 1));
@@ -3544,6 +3562,18 @@ export default function ProgressionWheel() {
           </div>
         </div>
         <div className="row gridhdr">
+          <label className="secopt" title="The song's key. The grids offer this key's notes, and whatever is already written transposes with it.">
+            <span className="optlbl">key</span>
+            <select value={tonic} onChange={e => setTonic(+e.target.value)}>{keyOptions}</select>
+          </label>
+          <label className="secopt" title="The scale the grids offer. Notes already written keep their place in the scale — the third stays the third.">
+            <span className="optlbl">mode</span>
+            <select value={mode || ""} onChange={e => setMode(e.target.value || null)}>{modeOptions}</select>
+          </label>
+          <span className="gridname" title="The notes of this key, which are the rows the grids show">
+            {scaleNotes.map(pc => spell(pc, tonic, effMode)).join(" ")}</span>
+        </div>
+        <div className="row gridhdr">
           <label className="secopt" title="Beats in a bar. Changing it keeps every note on its beat; beats past the end of a shorter bar are dropped.">
             <span className="optlbl">time</span>
             <select value={score.beats} onChange={e => setScore(sc => setScoreMeter(sc, +e.target.value, sc.sub))}>
@@ -3646,8 +3676,8 @@ export default function ProgressionWheel() {
           out, and the same note in neighbouring cells is one held note. On the bass clef, pick a chord
           from the palette (the chords the chord picker holds) and tap the chord lane where it starts:
           it rings until the next chord or a ✕ Stop. Add bars at the end, or tap a bar number to insert,
-          copy, move or delete it. The score is in the song's key — change key and it transposes with
-          everything else — and it saves, shares and undoes with the rest of the song.
+          copy, move or delete it. The grids offer the notes of the key and mode chosen at the
+          top: change either and the rows change, and the notes already written move with them. It saves, shares and undoes with the rest of the song.
         </p>}
         {ioNote && <div className="keytag" style={{ marginTop: 8, display: "inline-block" }}>{ioNote}</div>}
       </div>
@@ -5728,14 +5758,18 @@ export default function ProgressionWheel() {
     const cols = scoreCols(sc), total = scoreBars(sc) * cols;
     // every event, filed under the column it starts on
     const at = Array.from({ length: total }, () => []);
-    for (const part of SCORE_PARTS) if (!sc[part].mute)
-      for (const nt of partNotes(sc[part].bars))
-        at[nt.col].push({ lane: part, mids: [partMidi(sc, part, tonic, nt.semi)], dur: nt.dur });
-    if (!sc.chords.mute) for (const ch of chordSpans(sc.chords.bars)) {
-      const v = chordVoicing(ch.r, ch.q, tonic);
-      for (const h of chordHits(sc, ch)) if (h.col < total)
-        at[h.col].push({ lane: "chords", mids: h.arp == null ? v : [v[h.arp]], dur: h.dur, roll: h.arp == null ? 0.012 : 0 });
-    }
+    const fileEvents = (sc, tonic) => {
+      at.forEach(evs => { evs.length = 0; });
+      for (const part of SCORE_PARTS) if (!sc[part].mute)
+        for (const nt of partNotes(sc[part].bars))
+          at[nt.col].push({ lane: part, mids: [partMidi(sc, part, tonic, nt.semi)], dur: nt.dur });
+      if (!sc.chords.mute) for (const ch of chordSpans(sc.chords.bars)) {
+        const v = chordVoicing(ch.r, ch.q, tonic);
+        for (const h of chordHits(sc, ch)) if (h.col < total)
+          at[h.col].push({ lane: "chords", mids: h.arp == null ? v : [v[h.arp]], dur: h.dur, roll: h.arp == null ? 0.012 : 0 });
+      }
+    };
+    fileEvents(sc, tonic);
     const play = (lane, t, midi, dur) => {
       const instr = sc[lane].instr, dest = outs[lane];
       const g = lane === "chords" ? 0.32 : 0.55;
@@ -5748,6 +5782,8 @@ export default function ProgressionWheel() {
     const startCol = Math.max(0, Math.min(total - 1, fromBar * cols));
     let col = startCol, next = 0;
     const m = { ctx, timer: null, score: true };
+    // a new key or mode while it plays is heard from the next column, as long as the bars still match
+    m.rekey = (now, ton) => { if (scoreBars(now) * scoreCols(now) === total && now.sub === sc.sub) fileEvents(now, ton); };
     const tick = () => {
       if (metroRef.current !== m) return;
       if (m.ctx.state === "suspended") m.ctx.resume();
@@ -5778,6 +5814,10 @@ export default function ProgressionWheel() {
       tick();
     });
   };
+  useEffect(() => {
+    const m = metroRef.current;
+    if (m && m.rekey) m.rekey(score, tonic);
+  }, [tonic, effMode]);   // eslint-disable-line react-hooks/exhaustive-deps
   /* The Session view's own transport. It shares the arrangement's metronome/audio-graph plumbing
      (there is only ever one AudioContext playing) but none of its bar pointer: startMetro(0)'s
      own stopMetro() clears sessionModeRef first, so it is set *after* — every track then resolves
@@ -7320,7 +7360,10 @@ export default function ProgressionWheel() {
     // absent in sketches saved before the voice editor existed — those just have none
     setVoices(Array.isArray(s.voices) ? s.voices : []);
     // absent in sketches saved before the Score tab existed — those get an empty score
-    setScore(songScore(s)); setScoreSel(null); setScoreView(v => ({ ...v, from: 0 }));
+    // a score saved before it remembered its mode is in whatever mode its song was saved in
+    { const sc = songScore(s), pr = PROGRESSIONS[s.progId];
+      setScoreRaw(sc.mode ? sc : scoreInMode(sc, s.mode || modeId(pr && pr.mode))); }
+    setScoreSel(null); setScoreView(v => ({ ...v, from: 0 }));
     setMelSel({ key:"", layer:0, notes:{} }); setNarUndo(null); setVaryIn({});
     setIoNote("Loaded “" + s.name + "”.");
   };
@@ -7368,7 +7411,7 @@ export default function ProgressionWheel() {
     setSecTrackLayers({}); setTrackTab({});
     // melodies, the narrative dials, and the per-section writing state that pointed at them
     setMelos({ progId:"", secs:{} }); setSecNar({}); setNarSel({ key:"", id:"" }); setNarUndo(null);
-    setScore(newScore(barBeats)); setScoreSel(null); setScoreView(v => ({ ...v, from: 0 }));
+    setScoreRaw(newScore(barBeats)); setScoreSel(null); setScoreView(v => ({ ...v, from: 0 }));
     setVarySt({ key:"", val:1 }); setNarSyncSt({ key:"", val:0 }); setNarInSt({ key:"", val:false });
     setVaryIn({}); setSyncIn({}); setLiftSt({}); setRiffSeed({});
     setMelSel({ key:"", layer:0, notes:{} }); setMelTab({}); setSugSel({}); setRhySel({});
@@ -10279,7 +10322,7 @@ export default function ProgressionWheel() {
             <label className="selwrap" style={{ flex:"0 0 62px" }}>
               <span className="lbl" style={{ margin:0 }}>Key</span>
               <select value={tonic} onChange={e => setTonic(+e.target.value)}>
-                {Array.from({ length: 12 }, (_, s) => <option key={s} value={s}>{spell(s, s, effMode)}</option>)}
+                {keyOptions}
               </select>
             </label>
             <label className="selwrap" style={{ flex:"0 0 74px" }}>
@@ -10296,15 +10339,7 @@ export default function ProgressionWheel() {
               <span className="lbl" style={{ margin:0 }}>Mode</span>
               <select value={mode || ""} onChange={e => setMode(e.target.value || null)}
                 title="The scale you write your melody against. Auto follows the loaded progression's own mode; cross-family modes recolour the scale and add tension against the chords.">
-                <option value="">Auto — {MODES[modeId(prog.mode)].short}</option>
-                <optgroup label="Fits this progression">
-                  {MODE_IDS.filter(id => MODES[id].family === modeFamily(prog.mode))
-                    .map(id => <option key={id} value={id}>{MODES[id].label}</option>)}
-                </optgroup>
-                <optgroup label="Cross-family — adds tension">
-                  {MODE_IDS.filter(id => MODES[id].family !== modeFamily(prog.mode))
-                    .map(id => <option key={id} value={id}>{MODES[id].label}</option>)}
-                </optgroup>
+                {modeOptions}
               </select>
             </label>
             <label className="selwrap" style={{ flex:"1 1 88px" }}>
