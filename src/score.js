@@ -56,7 +56,7 @@ function newScore(beats = 4, sub = 2, n = 8) {
   };
 }
 const scoreEmpty = sc => !sc.treble.bars.some(b => b.some(c => c.length))
-  && !sc.bass.bars.some(b => b.some(c => c.length)) && !sc.chords.bars.some(b => b.some(Boolean));
+  && !sc.bass.bars.some(b => b.some(c => c.length)) && !sc.chords.bars.some(b => b.some(t => t && t !== "x"));
 
 /* ---- bar operations ----
    Every one returns a new score and leaves the one it was handed alone, so the undo history (which
@@ -151,6 +151,177 @@ function scoreInMode(sc, mode) {
   const part = p => ({ ...p, bars: p.bars.map(b => b.map(c => c.map(move))) });
   return { ...sc, mode, treble: part(sc.treble), bass: part(sc.bass) };
 }
+
+/* ---- song form ----
+   A score can be divided into sections: `form` is the running order, one { t, n, own } per section —
+   its type, its length in bars, and whether it has gone its own way. The bars stay one flat list, so
+   playback, the staff, MIDI and every tool read the score exactly as they do without a form.
+
+   Sections of one type are the same music. Chorus 2 is not a copy of Chorus 1 that has to be kept up
+   to date by hand: syncForm carries every edit made in one across to the others, and the operations
+   that change a section's length change all of them. `own` takes one out of that — a last chorus with
+   a different ending, a second verse with a new tune — and only that one. */
+const SCORE_SECTIONS = { I: ["Intro", 4], V: ["Verse", 8], P: ["Pre-chorus", 4], C: ["Chorus", 8], B: ["Bridge", 8],
+  S: ["Solo", 8], K: ["Break", 4], T: ["Tag", 4], O: ["Outro", 4], A: ["A section", 8], E: ["B section", 8], F: ["C section", 8],
+  G: ["Groove", 8], R: ["Refrain", 4], U: ["Build", 8], D: ["Drop", 8], H: ["Head", 8], L: ["Loop", 8] };
+// what ＋ Section offers; the rest arrive only from a structure made elsewhere in the app
+const SCORE_ADD_SECTIONS = ["I", "V", "P", "C", "B", "S", "K", "T", "O"];
+const SCORE_FORMS = [
+  { id: "vc", name: "Verse and chorus", seq: "I4 V8 C8 V8 C8 O4" },
+  { id: "vcb", name: "Verse, chorus and bridge", seq: "I4 V8 C8 V8 C8 B8 C8 O4" },
+  { id: "vpcb", name: "With a pre-chorus", seq: "I4 V8 P4 C8 V8 P4 C8 B8 C8 C8 O4" },
+  { id: "ballad", name: "Ballad — two verses first", seq: "I4 V8 V8 C8 V8 C8 B8 C8 O4" },
+  { id: "hook", name: "Chorus first", seq: "C8 V8 C8 V8 C8 B8 C8" },
+  { id: "folk", name: "Verses with a refrain", seq: "I4 V8 R4 V8 R4 V8 R4 O4" },
+  { id: "aaba", name: "AABA, 32 bars", seq: "A8 A8 B8 A8" },
+  { id: "blues", name: "12-bar blues, three times", seq: "V12 S12 V12" },
+  { id: "aba", name: "ABA piano piece", seq: "A8 E8 A8" },
+  { id: "rondo", name: "Rondo, ABACA", seq: "A8 E8 A8 F8 A8" },
+];
+const formOf = seq => seq.split(" ").map(x => ({ t: x[0], n: +x.slice(1) }));
+const LANES = [...SCORE_PARTS, "chords"];
+// each section with where it falls and what it is called: numbered when there is more than one
+function formSpans(sc) {
+  const total = {}, seen = {};
+  const form = sc.form || [];
+  form.forEach(s => { total[s.t] = (total[s.t] || 0) + 1; });
+  let at = 0;
+  return form.map((s, i) => {
+    seen[s.t] = (seen[s.t] || 0) + 1;
+    const from = at; at += s.n;
+    return { ...s, i, from, to: at, name: (SCORE_SECTIONS[s.t] || ["Section"])[0] + (total[s.t] > 1 ? " " + seen[s.t] : ""),
+      linked: !s.own && form.filter(o => o.t === s.t && !o.own).length > 1 };
+  });
+}
+// one section's bars, every lane, as a list of sections that joinForm lays end to end again
+const cutForm = sc => formSpans(sc).map(({ t, own, from, to }) =>
+  ({ t, own: !!own, bars: Object.fromEntries(LANES.map(l => [l, sc[l].bars.slice(from, to)])) }));
+const secLen = s => s.bars.chords.length;
+const copyLanes = bars => Object.fromEntries(LANES.map(l => [l, bars[l].map(b => copyBar(b, l === "chords" ? () => "" : () => []))]));
+function joinForm(sc, secs) {
+  const n = secs.reduce((a, s) => a + secLen(s), 0);
+  if (!secs.length || n > SCORE_MAX_BARS) return sc;
+  const out = { ...sc, form: secs.map(s => ({ t: s.t, n: secLen(s), ...(s.own ? { own: true } : {}) })) };
+  for (const l of LANES) out[l] = { ...sc[l], bars: secs.flatMap(s => s.bars[l]) };
+  return out;
+}
+// an unwritten section opens on a stop, or the last chord before it would ring all the way through
+const blankSection = (sc, t, n) => {
+  const cols = scoreCols(sc), bars = { treble: blankScoreBars(n, cols), bass: blankScoreBars(n, cols), chords: blankChordBars(n, cols) };
+  bars.chords[0][0] = "x";
+  return { t, own: false, bars };
+};
+const sectionEmpty = s => !SCORE_PARTS.some(p => s.bars[p].some(b => b.some(c => c.length)))
+  && !s.bars.chords.some(b => b.some(t => t && t !== "x"));
+const sameGroup = (a, b) => a.t === b.t && !a.own && !b.own;
+/* After an edit: whichever section of each linked type changed, the rest of its type follow. When an
+   edit covered several of them at once the first is the one they all take. */
+function syncForm(prev, next) {
+  if (!next.form || next === prev || next.form !== prev.form || scoreBars(next) !== scoreBars(prev)) return next;
+  const spans = formSpans(next).filter(s => s.linked);
+  const changed = s => LANES.some(l => next[l].bars !== prev[l].bars && next[l].bars.slice(s.from, s.to).some((b, k) =>
+    b !== prev[l].bars[s.from + k] && JSON.stringify(b) !== JSON.stringify(prev[l].bars[s.from + k])));
+  const src = {};
+  for (const s of spans) if (!src[s.t] && changed(s)) src[s.t] = s;
+  if (!Object.keys(src).length) return next;
+  const secs = cutForm(next);
+  return joinForm(next, secs.map((s, i) => {
+    const from = !s.own && src[s.t];
+    return from && from.i !== i ? { ...s, bars: copyLanes(secs[from.i].bars) } : s;
+  }));
+}
+/* A bar operation inside section i. It is handed that section alone, as a little score of its own, so
+   it cannot reach over the section's edges; the result goes back into every section linked to it. */
+function sectionOp(sc, i, fn) {
+  const secs = cutForm(sc), me = secs[i];
+  if (!me) return sc;
+  const alone = { ...sc, form: undefined };
+  for (const l of LANES) alone[l] = { ...sc[l], bars: me.bars[l] };
+  const res = fn(alone);
+  if (res === alone) return sc;
+  const bars = Object.fromEntries(LANES.map(l => [l, res[l].bars]));
+  return joinForm(sc, secs.map((s, j) => j === i ? { ...s, bars } : sameGroup(s, me) ? { ...s, bars: copyLanes(bars) } : s));
+}
+/* Give the score a structure. Nothing written is ever thrown away:
+   · a score with no form yet goes into the first verse, or, when it is longer than one, is laid along
+     the new sections from the top, with whatever is left over kept at the end;
+   · a score that has a form hands each section its music by type, and any written section the new
+     structure has no place for is kept at the end. */
+function applyForm(sc, form) {
+  const secs = [];
+  const count = {};
+  if (!sc.form) {
+    const n = scoreEmpty(sc) ? 0 : scoreWritten(sc);
+    const v = Math.max(0, form.findIndex(s => s.t === "V" || s.t === "A"));
+    const fits = n <= form[v].n;
+    const lanes = (from, len) => copyLanes(Object.fromEntries(LANES.map(l => [l, sc[l].bars.slice(from, from + len)])));
+    const place = (s, bars) => {                       // written bars at the head of an otherwise blank section
+      const sec = blankSection(sc, s.t, Math.max(1, s.n));
+      if (secLen({ bars }) < 1) return sec;
+      const k = secLen({ bars });
+      if (k < s.n) for (const l of LANES) sec.bars[l].splice(0, k, ...bars[l]);
+      else sec.bars = bars;
+      // stop a chord left ringing at the end of what was written, or one from the section before
+      const last = bars.chords.flat().filter(Boolean).pop();
+      if (k < s.n && last && last !== "x") sec.bars.chords[k][0] = "x";
+      if (fits && !last) sec.bars.chords[0][0] = "x";
+      return sec;
+    };
+    let at = 0;
+    form.forEach((s, i) => {
+      const twin = secs.find(o => o.t === s.t && !o.own);
+      const take = fits ? (i === v ? n : 0) : Math.min(s.n, Math.max(0, n - at));
+      const sec = place(s, lanes(fits ? 0 : at, take));
+      at += s.n;
+      if (!take && twin) secs.push({ ...sec, bars: copyLanes(twin.bars) });
+      else secs.push({ ...sec, own: !!twin });
+    });
+    if (!fits && at < n) secs.push({ t: "T", own: true, bars: lanes(at, n - at) });
+    return joinForm(sc, secs);
+  }
+  const old = cutForm(sc), used = new Set();
+  const nth = {};
+  old.forEach(s => { nth[s.t] = (nth[s.t] || 0) + 1; s.k = nth[s.t]; });
+  form.forEach(s => {
+    count[s.t] = (count[s.t] || 0) + 1;
+    const own = old.find(o => o.t === s.t && o.own && o.k === count[s.t] && !sectionEmpty(o));
+    const rep = old.find(o => o.t === s.t && !o.own && !sectionEmpty(o));
+    const hit = own || rep;
+    if (hit) { used.add(own || "=" + s.t); secs.push({ t: s.t, own: !!own, bars: copyLanes(hit.bars) }); }
+    else secs.push(blankSection(sc, s.t, s.n));
+  });
+  old.forEach(o => {
+    const id = o.own ? o : "=" + o.t;
+    if (sectionEmpty(o) || used.has(id)) return;
+    used.add(id); secs.push({ t: o.t, own: o.own, bars: copyLanes(o.bars) });
+  });
+  return joinForm(sc, secs);
+}
+// back to one unbroken run of bars, all of them kept
+const dropForm = sc => { const { form, ...rest } = sc; return rest; };   // eslint-disable-line no-unused-vars
+const editForm = fn => (sc, i, ...a) => { const secs = cutForm(sc); return secs[i] ? joinForm(sc, fn(secs, i, sc, ...a) || secs) : sc; };
+// a new section after section i: the music of its type when there is some, blank when not
+const addSection = editForm((secs, i, sc, t) => {
+  const twin = secs.find(s => s.t === t && !s.own);
+  return [...secs.slice(0, i + 1), twin ? { ...twin, bars: copyLanes(twin.bars) } : blankSection(sc, t, SCORE_SECTIONS[t][1]), ...secs.slice(i + 1)];
+});
+const removeSection = editForm((secs, i) => (secs.length > 1 ? secs.filter((_, j) => j !== i) : secs));
+const moveSection = editForm((secs, i, sc, d) => {
+  const to = i + d; if (to < 0 || to >= secs.length) return secs;
+  const out = [...secs]; const [s] = out.splice(i, 1); out.splice(to, 0, s); return out;
+});
+/* Take a section out of its group, keeping its music, or put it back, taking on the group's. A group
+   that is all on its own ways has nothing to rejoin, so the section simply becomes the first of it. */
+const ownSection = editForm((secs, i, sc, own) => secs.map((s, j) => {
+  if (j !== i) return s;
+  const twin = secs.find((o, k) => k !== i && o.t === s.t && !o.own);
+  return own || !twin ? { ...s, own } : { ...s, own: false, bars: copyLanes(twin.bars) };
+}));
+// a section's length, and with it every section linked to it
+const resizeSection = (sc, i, n) => sectionOp(sc, i, one => {
+  const k = scoreBars(one);
+  return n > k ? addBars(one, n - k) : removeBars(one, n, k - n);
+});
 
 /* ---- reading the parts out ---- */
 const partBase = (part, tonic) => (part === "bass" ? 36 + tonic : (tonic >= 7 ? 48 : 60) + tonic);
@@ -382,7 +553,8 @@ function packScore(sc) {
   if (!sc) return null;
   const p = packScoreRaw(sc);
   // an untouched score costs nothing in a link or a saved sketch
-  if (JSON.stringify(p) === UNTOUCHED) return null;
+  if (JSON.stringify(p) === UNTOUCHED && !sc.form) return null;
+  if (sc.form) p.f = sc.form.map(s => [s.t, s.n, s.own ? 1 : 0]);
   return sc.mode ? { ...p, k: sc.mode } : p;
 }
 function packScoreRaw(sc) {
@@ -411,6 +583,9 @@ function unpackScore(p) {
     chords: { bars: chordBars, instr: h.i || base.chords.instr, vol: h.v == null ? base.chords.vol : h.v,
       mute: !!h.m, style: SCORE_CHORD_STYLES.some(([k]) => k === h.y) ? h.y : "hold" },
     ...(MODES[p.k] ? { mode: p.k } : {}),
+    // a running order that does not add up to the bars there are is no use to anything
+    ...(Array.isArray(p.f) && p.f.length && p.f.every(s => SCORE_SECTIONS[s[0]] && s[1] > 0) && p.f.reduce((a, s) => a + s[1], 0) === n
+      ? { form: p.f.map(([t, len, own]) => ({ t, n: len, ...(own ? { own: true } : {}) })) } : {}),
   };
 }
 
@@ -456,4 +631,4 @@ function chordHits(sc, ch) {
   return out;
 }
 
-export { SCORE_BASSLINES, SCORE_BEATS, SCORE_STEPS, SCORE_CHORD_STYLES, SCORE_MAX_BARS, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, blankScoreBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, packScore, parseChordTok, partBase, partMidi, partNotes, removeBars, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreSteps, scoreWritten, setScoreMeter, stepsToScore, suggestBassline, unpackScore, writeScoreBars };
+export { SCORE_ADD_SECTIONS, SCORE_FORMS, SCORE_SECTIONS, addSection, applyForm, dropForm, formOf, formSpans, moveSection, ownSection, removeSection, resizeSection, sectionOp, syncForm, SCORE_BASSLINES, SCORE_BEATS, SCORE_STEPS, SCORE_CHORD_STYLES, SCORE_MAX_BARS, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, blankScoreBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, packScore, parseChordTok, partBase, partMidi, partNotes, removeBars, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreSteps, scoreWritten, setScoreMeter, stepsToScore, suggestBassline, unpackScore, writeScoreBars };

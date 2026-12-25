@@ -8,7 +8,7 @@ import { midiBytes, parseMidiMelody } from "./midi.js";
 import { ALS_COLORS, alsBytes } from "./als.js";
 import { REC_SOURCES, hzToMidiF, recDetectPitch, recToEvents, recTrackNotes } from "./pitch.js";
 import { decodeSong, encodeSong, makeSong, songBeats, songMelos, songScore, unpackBeats } from "./song.js";
-import { SCORE_BASSLINES, SCORE_BEATS, SCORE_STEPS, SCORE_CHORD_STYLES, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, parseChordTok, partMidi, partNotes, removeBars, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreSteps, scoreWritten, setScoreMeter, stepsToScore, suggestBassline, writeScoreBars } from "./score.js";
+import { SCORE_ADD_SECTIONS, SCORE_FORMS, SCORE_SECTIONS, addSection, applyForm, dropForm, formOf, formSpans, moveSection, ownSection, removeSection, resizeSection, sectionOp, syncForm, SCORE_BASSLINES, SCORE_BEATS, SCORE_STEPS, SCORE_CHORD_STYLES, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, parseChordTok, partMidi, partNotes, removeBars, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreSteps, scoreWritten, setScoreMeter, stepsToScore, suggestBassline, writeScoreBars } from "./score.js";
 import { LSEP, tonicNear, ARPS, ARP_BY_ID, ARP_RATES, GATES, GATE_BY_ID, MEL_GRIDS, gridSub, hash01, layerFx, LAYER_DEFAULT_INSTR, LAYER_DEFAULT_OCT, LAYER_DEFAULT_VOL, LAYER_INK, LAYER_NAMES, LAYER_OCT_MAX, LAYER_OCT_MIN, MAX_LAYERS, MELODY_PATTERNS, MOD_GROUPS, MODS, MOD_BY_KEY, LFO_RATES, ECHO_TIMES, euclidHit, modOf, modCount, NARRATIVES, RHYTHMS, ROLE_RHYTHM, blankBars, layerGain, rescaleBar, rhythmSpots, varyBars, varyPass, varyWithin, varyWithinPick, varyWhole, VARIATIONS, DECORATE_VARIATIONS, decorateSection, REARRANGE_VARIATIONS, shufflePitches, RESHAPE_TYPES, partMoveOf, DRUM_MOVES, fillHitAt } from "./melody.js";
 import { SYNC_LEVELS, bassRiffBars, hookPool, hookReport, mutateHook, riffShapeName, syncopateBars } from "./hook.js";
 import { makeZip, safeName } from "./zip.js";
@@ -785,7 +785,10 @@ export default function ProgressionWheel() {
   const [scoreLoop, setScoreLoop] = useState(false);
   const [scorePos, setScorePos] = useState(-1);       // the playhead, in columns from the top
   const [scoreLoopTo, setScoreLoopTo] = useState(0);   // the last bar the loop plays; 0 = the last one written
-  const scoreLoopRef = useRef({ on: false, to: 0 }); scoreLoopRef.current = { on: scoreLoop, to: scoreLoopTo };
+  const [scoreSec, setScoreSec] = useState(null);     // the section whose tab is open; null = the whole song
+  // the loop's last bar can also be -1: go round the section whose tab is open
+  const scoreLoopRef = useRef({ on: false, to: 0, sec: null }); scoreLoopRef.current = { on: scoreLoop, to: scoreLoopTo, sec: scoreSec };
+  const scoreFollow = useRef(true);                   // the view goes with the playhead until you turn to another page yourself
   const [scoreSug, setScoreSug] = useState({ mel: MELODY_PATTERNS[0].id, rhythm: "straight", start: 0,
     bass: SCORE_BASSLINES[0].id, where: "view" });      // the suggestion panels' picks, and which bars the melody tools act on
   const [openSecs, setOpenSecs] = useState({});             // which section melody grids are open
@@ -928,7 +931,8 @@ export default function ProgressionWheel() {
   /* The score, always in the mode in force. Derived rather than rewritten by an effect, so a change
      of mode and the notes it moves are one step to undo; an edit starts from the notes on screen. */
   const score = useMemo(() => scoreInMode(scoreRaw, effMode), [scoreRaw, effMode]);
-  const setScore = fn => setScoreRaw(sc => fn(scoreInMode(sc, effMode)));
+  // sections that share their music are brought back into step in the same write
+  const setScore = fn => setScoreRaw(raw => { const sc = scoreInMode(raw, effMode); return syncForm(sc, fn(sc)); });
   // catalogue loops whose own mode is the chosen one — offered when the wheel's loop doesn't match the mode
   const modeMatchProgs = Object.keys(PROGRESSIONS).filter(id => modeId(PROGRESSIONS[id].mode) === effMode);
   const loadedMatchesMode = modeId(prog.mode) === effMode;
@@ -3336,8 +3340,10 @@ export default function ProgressionWheel() {
     if (p.want && at < 0) cell.push(semi);
     else if (!p.want && at >= 0) cell.splice(at, 1);
     else return;
-    const bars = p.bars.map(b => b.map(c => [...c]));
-    setScore(sc => ({ ...sc, [p.part]: { ...sc[p.part], bars } }));
+    // one cell at a time, onto the score as it is: a linked section may have followed the last one
+    const cells = [...cell];
+    setScore(sc => ({ ...sc, [p.part]: { ...sc[p.part], bars: sc[p.part].bars.map((b, i) =>
+      i === bar ? b.map((c, j) => j === col ? cells : c) : b) } }));
   };
   const paintScoreChordAt = (bar, col) => {
     const p = paintRef.current; if (!p || p.kind !== "scorechord") return;
@@ -3347,8 +3353,8 @@ export default function ProgressionWheel() {
     const val = p.bars[bar][col], next = p.want ? p.tok : "";
     if (val === next || (!p.want && val !== p.tok)) return;   // rubbing out only clears the chord being placed
     p.bars[bar] = p.bars[bar].map((t, j) => j === col ? next : t);
-    const bars = p.bars.map(b => [...b]);
-    setScore(sc => ({ ...sc, chords: { ...sc.chords, bars } }));
+    setScore(sc => ({ ...sc, chords: { ...sc.chords, bars: sc.chords.bars.map((b, i) =>
+      i === bar ? b.map((t, j) => j === col ? next : t) : b) } }));
   };
   const scoreDown = (e, part, bar, col, semi) => {
     if (e.pointerType === "touch") return;
@@ -3384,50 +3390,104 @@ export default function ProgressionWheel() {
   // lay the loop's chords along the lane, one a bar from the selected bar (or the top) to the end
   const scoreFillChords = () => {
     if (!chords.length) return;
-    const from = scoreSel != null ? scoreSel : 0;
-    const hasAny = score.chords.bars.slice(from).some(b => b.some(Boolean));
+    const from = scoreSel != null ? scoreSel : scoreWin.lo, to = scoreWin.hi;
+    const where = scoreOpen ? `the end of ${scoreOpen.name}` : "the end";
+    // every section starts the progression again from its first chord
+    const startOf = i => Math.max(from, (scoreSpans.find(s => i >= s.from && i < s.to) || { from }).from);
+    const hasAny = score.chords.bars.slice(from, to).some(b => b.some(t => t && t !== "x"));
     if (hasAny && typeof window !== "undefined" && !window.confirm(
-      `Replace the chord lane from bar ${from + 1} to the end with the progression, one chord a bar? ⌘Z undoes it.`)) return;
+      `Replace the chord lane from bar ${from + 1} to ${where} with the progression, one chord a bar? ⌘Z undoes it.`)) return;
     setScore(sc => {
       const cols = scoreCols(sc);
-      const bars = sc.chords.bars.map((b, i) => i < from ? [...b] : Array.from({ length: cols }, (_, j) =>
-        j ? "" : chordTok(chords[(i - from) % chords.length].root, chords[(i - from) % chords.length].quality, tonic)));
+      const bars = sc.chords.bars.map((b, i) => i < from || i >= to ? [...b] : Array.from({ length: cols }, (_, j) =>
+        j ? "" : chordTok(chords[(i - startOf(i)) % chords.length].root, chords[(i - startOf(i)) % chords.length].quality, tonic)));
       return { ...sc, chords: { ...sc.chords, bars } };
     });
-    setIoNote(`Chord lane filled with the progression from bar ${from + 1} — one chord a bar, each held until the next.`);
+    setIoNote(`Chord lane filled with the progression from bar ${from + 1} to ${where} — one chord a bar, each held until the next.`);
   };
   const scoreClearLane = lane => {
-    if (typeof window !== "undefined" && !window.confirm(`Clear the whole ${lane === "chords" ? "chord lane" : lane + " part"}? ⌘Z undoes it.`)) return;
-    setScore(sc => ({ ...sc, [lane]: { ...sc[lane], bars: lane === "chords"
-      ? blankChordBars(scoreBars(sc), scoreCols(sc)) : sc[lane].bars.map(b => b.map(() => [])) } }));
+    if (typeof window !== "undefined" && !window.confirm(`Clear the ${lane === "chords" ? "chord lane" : lane + " part"}${scoreOpen ? " in " + scoreOpen.name + (scoreOpen.linked ? " and the sections linked to it" : "") : " all the way through"}? ⌘Z undoes it.`)) return;
+    const { lo, hi } = scoreWin;
+    setScore(sc => ({ ...sc, [lane]: { ...sc[lane], bars: sc[lane].bars.map((b, i) =>
+      i < lo || i >= hi ? b : b.map((_, j) => lane !== "chords" ? [] : sc.form && i === lo && !j ? "x" : "")) } }));
   };
   const scorePartSet = (lane, patch) => setScore(sc => ({ ...sc, [lane]: { ...sc[lane], ...patch } }));
-  // bar tools — every one keeps the selection on the bar it acted on, and the view on the selection
-  const scoreBarOp = (fn, sel) => {
-    setScore(fn);
-    if (sel !== undefined) {
-      setScoreSel(sel);
-      if (sel != null) setScoreView(v => (sel >= v.from && sel < v.from + v.len) ? v : { ...v, from: Math.floor(sel / v.len) * v.len });
-    }
-  };
-  const scoreAppend = k => {
-    const n = scoreBars(score);
-    setScore(sc => addBars(sc, k));
-    // show the bars just added
-    setScoreView(v => ({ ...v, from: Math.floor(n / v.len) * v.len }));
-  };
   const scoreN = scoreBars(score), scoreC = scoreCols(score);
-  // keep the selection and the view inside the score as it shrinks
+  /* ---- the Score tab: song sections ----
+     With a form the tab shows one section at a time, and everything that used to run from the first
+     bar to the last — the grids, the pages, the tools, the staff — runs over that section instead.
+     `scoreWin` is those bars; with no section open it is the whole score. */
+  const scoreSpans = useMemo(() => formSpans(score), [score.form]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const scoreOpen = scoreSec != null && scoreSpans[scoreSec] || null;
+  const scoreWin = scoreOpen ? { lo: scoreOpen.from, hi: scoreOpen.to } : { lo: 0, hi: scoreN };
+  const scoreFrom = scoreView.from >= scoreWin.lo && scoreView.from < scoreWin.hi ? scoreView.from : scoreWin.lo;
+  const scoreTo = Math.min(scoreWin.hi, scoreFrom + scoreView.len);
+  const pageOf = (bar, lo = scoreWin.lo) => lo + Math.floor((bar - lo) / scoreView.len) * scoreView.len;
+  const scorePage = from => { scoreFollow.current = false; setScoreView(v => ({ ...v, from })); };
+  const openScoreSec = i => {
+    setScoreSec(i); setScoreSel(null);
+    scorePage(i == null ? 0 : scoreSpans[i].from);
+  };
+  // a change to the running order, leaving the tab of section `i` open afterwards
+  const scoreFormOp = (fn, i) => {
+    const next = fn(score), sp = formSpans(next);
+    if (next === score) { setIoNote("That would take the song past 512 bars."); return; }
+    const at = sp.length ? Math.max(0, Math.min(sp.length - 1, i)) : null;
+    setScore(fn); setScoreSel(null); setScoreSec(at);
+    setScoreView(v => ({ ...v, from: at == null ? 0 : sp[at].from }));
+  };
+  const pickScoreForm = v => {
+    if (v === "none") {
+      setScore(dropForm); setScoreSec(null); setScoreLoopTo(0);
+      setScoreSug(x => ({ ...x, where: x.where === "sec" ? "view" : x.where }));
+      return;
+    }
+    const f = SCORE_FORMS.find(x => x.id === v);
+    const form = f ? formOf(f.seq) : sections.insts.map(d => ({ t: SCORE_SECTIONS[d.base] ? d.base : "L", n: d.nbars }));
+    const next = applyForm(score, form);
+    if (next === score) { setIoNote("That structure would take the song past 512 bars."); return; }
+    const sp = formSpans(next), first = Math.max(0, sp.findIndex(s => s.t === "V" || s.t === "A"));
+    setScore(sc => applyForm(sc, form));
+    setScoreSel(null); setScoreSec(first); setScoreView(x => ({ ...x, from: sp[first].from }));
+    setScoreLoopTo(-1); setScoreSug(x => ({ ...x, where: "sec" }));
+    setIoNote(`${sp.length} sections, ${scoreBars(next)} bars. Sections of the same kind share their music: write one chorus and they all have it.`);
+  };
+  // bar tools — each acts inside the selected bar's own section, and keeps the selection on the bar
+  // it acted on wherever that has moved to; `d` is how far along the section the selection goes
+  const scoreBarOp = (op, d) => {
+    if (scoreSel == null) return;
+    const s = scoreSpans.find(x => scoreSel >= x.from && scoreSel < x.to), rel = scoreSel - (s ? s.from : 0);
+    const fn = sc => s ? sectionOp(sc, s.i, one => op(one, rel)) : op(sc, rel);
+    const next = fn(score), at = s ? formSpans(next)[s.i] : { from: 0, to: scoreBars(next) };
+    const sel = Math.max(at.from, Math.min(at.to - 1, at.from + rel + d));
+    setScore(fn); setScoreSel(sel);
+    const lo = scoreOpen ? at.from : 0, page = pageOf(sel, lo);
+    setScoreView(v => (sel >= v.from && sel < v.from + v.len && v.from >= lo) ? v : { ...v, from: page });
+  };
+  // bars go on the end of the open section, or of the last one when the whole song is showing
+  const scoreGrow = scoreOpen || scoreSpans[scoreSpans.length - 1] || null;
+  const scoreAppend = k => {
+    const fn = sc => scoreGrow ? sectionOp(sc, scoreGrow.i, one => addBars(one, k)) : addBars(sc, k);
+    const next = fn(score), at = scoreGrow ? formSpans(next)[scoreGrow.i] : { from: 0, to: scoreBars(next) };
+    setScore(fn);
+    // show the bars just added
+    const lo = scoreOpen ? at.from : 0;
+    setScoreView(v => ({ ...v, from: pageOf(Math.max(lo, at.to - k), lo) }));
+  };
+  // keep the selection, the open tab and the view inside the score as it shrinks
   useEffect(() => {
     if (scoreSel != null && scoreSel >= scoreN) setScoreSel(scoreN - 1);
+    if (scoreSec != null && scoreSec >= scoreSpans.length) setScoreSec(null);
     if (scoreView.from >= scoreN) setScoreView(v => ({ ...v, from: Math.max(0, Math.floor((scoreN - 1) / v.len) * v.len) }));
-  }, [scoreN]);   // eslint-disable-line react-hooks/exhaustive-deps
-  // the view follows the playhead, a page at a time
+  }, [scoreN, scoreSpans]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // the view follows the playhead, a page and a section at a time, unless you have gone elsewhere
   useEffect(() => {
-    if (scorePos < 0) return;
+    if (scorePos < 0 || !scoreFollow.current) return;
     const bar = Math.floor(scorePos / scoreC);
-    if (bar < scoreView.from || bar >= scoreView.from + scoreView.len)
-      setScoreView(v => ({ ...v, from: Math.floor(bar / v.len) * v.len }));
+    if (bar >= scoreFrom && bar < scoreTo) return;
+    const s = scoreOpen ? scoreSpans.find(x => bar >= x.from && bar < x.to) : null;
+    if (s && s.i !== scoreSec) { setScoreSec(s.i); setScoreSel(null); }
+    setScoreView(v => ({ ...v, from: pageOf(bar, s ? s.from : 0) }));
   }, [scorePos]);   // eslint-disable-line react-hooks/exhaustive-deps
   // warm the samples the score plays with, so the first ▶ is not the moment they start loading
   useEffect(() => {
@@ -3463,8 +3523,9 @@ export default function ProgressionWheel() {
      it is over, or turning the page would leave it with nothing to put back. */
   const scoreRange = () => {
     if (scoreSug.where === "sel" && scoreSel != null && scoreSel < scoreN) return [scoreSel, 1];
-    if (scoreSug.where === "all" || scoreSug.where === "gaps") return [0, scoreN];
-    return [scoreView.from, Math.min(scoreView.len, scoreN - scoreView.from)];
+    if (scoreSug.where === "all") return [0, scoreN];
+    if (scoreSug.where === "sec" || scoreSug.where === "gaps") return [scoreWin.lo, scoreWin.hi - scoreWin.lo];
+    return [scoreFrom, scoreTo - scoreFrom];
   };
   const scoreToolKey = part => {
     const at = duel && scoreAt(duel.key);
@@ -3496,12 +3557,14 @@ export default function ProgressionWheel() {
     setMelTab({ ...melTab, [part === "bass" ? "@bass" : "@treble"]: "write" });
   };
   const scoreRangeOpts = gaps => (<>
-    <option value="view">Bars {scoreView.from + 1}–{Math.min(scoreN, scoreView.from + scoreView.len)} (on screen)</option>
+    {scoreOpen && <option value="sec">All of {scoreOpen.name}</option>}
+    <option value="view">Bars {scoreFrom + 1}–{scoreTo} (on screen)</option>
     {scoreSel != null && <option value="sel">Bar {scoreSel + 1} (selected)</option>}
-    {gaps && <option value="gaps">Empty bars only</option>}
+    {gaps && <option value="gaps">Empty bars only{scoreOpen ? " in " + scoreOpen.name : ""}</option>}
     <option value="all">The whole score</option>
   </>);
-  const scoreWhere = scoreSug.where === "sel" && scoreSel == null ? "view" : scoreSug.where;
+  // with no section open, "all of the section" is the whole score
+  const scoreWhere = scoreSug.where === "sel" && scoreSel == null ? "view" : scoreSug.where === "sec" && !scoreOpen ? "all" : scoreSug.where;
   const scoreSugPanel = part => {
     const set = patch => setScoreSug(v => ({ ...v, ...patch }));
     const bass = part === "bass", other = bass ? "treble" : "bass";
@@ -3552,13 +3615,19 @@ export default function ProgressionWheel() {
     );
   };
 
+  // bring the open section's tab into view in its strip, without moving the page
+  const showSecTab = useRef(el => {
+    const strip = el && el.parentElement;
+    if (strip) strip.scrollLeft = el.offsetLeft - strip.offsetLeft - (strip.clientWidth - el.offsetWidth) / 2;
+  }).current;
   /* ---- the Score tab's page ---- */
   const scorePanel = () => {
-    const from = Math.min(scoreView.from, Math.max(0, scoreN - 1));
-    const to = Math.min(scoreN, from + scoreView.len), vis = to - from, colsV = vis * scoreC;
+    const from = scoreFrom, to = scoreTo, vis = to - from, colsV = vis * scoreC;
     const tpl = `${GRID_GUT}px repeat(${colsV}, minmax(${melCell}px,1fr))`;
     const nowCol = playing && scorePos >= 0 ? scorePos : -1;
     const sel = scoreSel != null && scoreSel < scoreN ? scoreSel : null;
+    const selSec = sel != null && scoreSpans.find(x => sel >= x.from && sel < x.to);
+    const selLo = selSec ? selSec.from : 0, selHi = selSec ? selSec.to : scoreN;
     // the chord sounding at every column, so a held chord tints the cells it covers
     const sounding = [];
     { let cur = ""; score.chords.bars.flat().forEach(t => { if (t) cur = t === "x" ? "" : t; sounding.push(cur); }); }
@@ -3575,7 +3644,7 @@ export default function ProgressionWheel() {
             <span key={bar} className={"mbar sbar" + (sel === bar ? " on" : "")} style={{ gridColumn: `span ${scoreC}` }}
               onClick={() => setScoreSel(sel === bar ? null : bar)}
               title={`Bar ${bar + 1} — tap to select it for the bar tools and ▶ From here`}>
-              {bar + 1}{names.length ? " · " + names.join(" ") : ""}
+              {bar + 1}{!scoreOpen && (scoreSpans.find(x => x.from === bar) || {}).name ? " " + scoreSpans.find(x => x.from === bar).name : ""}{names.length ? " · " + names.join(" ") : ""}
             </span>
           );
         })}
@@ -3606,7 +3675,7 @@ export default function ProgressionWheel() {
           <label className="secopt" style={{ flex: "0 0 auto" }}
             title={busy ? "The duel keeps these bars until it is over" : "Which bars Variation, Check, Duel and Move work on"}>
             <span className="optlbl">work on</span>
-            <select value={busy ? "duel" : scoreWhere === "gaps" ? "all" : scoreWhere} disabled={!!busy}
+            <select value={busy ? "duel" : scoreWhere === "gaps" ? (scoreOpen ? "sec" : "all") : scoreWhere} disabled={!!busy}
               onChange={e => setScoreSug(v => ({ ...v, where: e.target.value }))}>
               {busy && <option value="duel">Bars {at.from + 1}–{at.from + at.count} (duel)</option>}
               {scoreRangeOpts(false)}
@@ -3726,6 +3795,8 @@ export default function ProgressionWheel() {
           <div className="row" style={{ gap: 6, alignItems: "center", flexWrap: "wrap" }}>
             <button className="btn" onClick={() => playing ? stopMetro() : startScore(0)}
               title="Play the score from the top (or stop it)">{playing ? "■ Stop" : "▶ From the top"}</button>
+            {scoreOpen && !playing && <button className="btn" onClick={() => startScore(scoreOpen.from)}
+              title={`Play from the start of ${scoreOpen.name}. Turn on Loop to go round just this section`}>▶ {scoreOpen.name}</button>}
             {sel != null && !playing && <button className="btn" onClick={() => startScore(sel)}
               title={`Play from bar ${sel + 1}`}>▶ From bar {sel + 1}</button>}
             <button className={"mini" + (scoreLoop ? " on" : "")} onClick={() => setScoreLoop(v => !v)}
@@ -3733,6 +3804,7 @@ export default function ProgressionWheel() {
             {scoreLoop && <label className="secopt" style={{ flex: "0 0 auto" }} title="The last bar the loop plays before going back round">
               <span className="optlbl">to</span>
               <select value={scoreLoopTo > scoreN ? 0 : scoreLoopTo} onChange={e => setScoreLoopTo(+e.target.value)}>
+                {scoreSpans.length > 0 && <option value={-1}>end of {scoreOpen ? scoreOpen.name : "the open section"}</option>}
                 <option value={0}>last written (bar {scoreWritten(score)})</option>
                 {Array.from({ length: scoreN }, (_, i) => <option key={i} value={i + 1}>bar {i + 1}</option>)}
               </select>
@@ -3754,6 +3826,66 @@ export default function ProgressionWheel() {
             {scaleNotes.map(pc => spell(pc, tonic, effMode)).join(" ")}</span>
         </div>
         <div className="row gridhdr">
+          <label className="secopt" title="Lay the score out as a whole song: the bars for every section are made for you, each on its own tab. Nothing you have written is lost.">
+            <span className="optlbl">song structure</span>
+            <select value="" onChange={e => { if (e.target.value) pickScoreForm(e.target.value); }}>
+              <option value="">{scoreSpans.length ? "Change the structure…" : "Choose a structure…"}</option>
+              {SCORE_FORMS.map(f => <option key={f.id} value={f.id}>{f.name} ({formOf(f.seq).reduce((a, x) => a + x.n, 0)} bars)</option>)}
+              {effPlan && <option value="song">The one in Song &amp; melody ({sections.totalBars} bars)</option>}
+              {scoreSpans.length > 0 && <option value="none">No sections, one run of bars</option>}
+            </select>
+          </label>
+        </div>
+        {scoreSpans.length > 0 && (<>
+          <div className="sctabs" role="tablist" aria-label="Song sections">
+            <button role="tab" aria-selected={!scoreOpen} className={"sctab" + (!scoreOpen ? " on" : "")}
+              onClick={() => openScoreSec(null)} title="Every section, one after another">Whole song</button>
+            {scoreSpans.map(s => (
+              <button key={s.i} role="tab" aria-selected={scoreSec === s.i}
+                className={"sctab" + (scoreSec === s.i ? " on" : "") + (nowCol >= s.from * scoreC && nowCol < s.to * scoreC ? " now" : "")}
+                style={{ borderTopColor: SEC_COL[s.t] || "#8B94A3" }} onClick={() => openScoreSec(s.i)}
+                ref={scoreSec === s.i ? showSecTab : null}
+                title={`Bars ${s.from + 1}–${s.to}` + (s.linked ? " — shares its music with the others of its kind" : s.own ? " — its own version" : "")}>
+                {s.name}{s.own ? " ✱" : ""}</button>
+            ))}
+          </div>
+          {scoreOpen && <div className="row gridhdr">
+            <span className="gridname">{scoreOpen.linked ? `Same music as every ${SCORE_SECTIONS[scoreOpen.t][0].toLowerCase()}` : scoreOpen.own ? "Its own version" : `Bars ${scoreOpen.from + 1}–${scoreOpen.to}`}</span>
+            {scoreOpen.linked && <button className="mini" onClick={() => scoreFormOp(sc => ownSection(sc, scoreSec, true), scoreSec)}
+              title="Stop this one following the others, so it can have a different tune or ending. It starts from what they all have now.">✱ Make this one different</button>}
+            {scoreOpen.own && scoreSpans.some(x => x.t === scoreOpen.t && !x.own) && <button className="mini" onClick={() => {
+              if (typeof window !== "undefined" && !window.confirm(`Replace ${scoreOpen.name} with the music the others share? ⌘Z undoes it.`)) return;
+              scoreFormOp(sc => ownSection(sc, scoreSec, false), scoreSec); }}
+              title="Give this one the same music as the others again">🔗 Match the others</button>}
+            <label className="secopt" style={{ flex: "0 0 auto" }} title="How long this section is, and every section that shares its music">
+              <span className="optlbl">length</span>
+              <select value={scoreOpen.n} onChange={e => {
+                const n = +e.target.value, i = scoreSec, cutTo = scoreOpen.from + n;
+                const lost = ["treble", "bass", "chords"].some(l => score[l].bars.slice(cutTo, scoreOpen.to).some(b => b.some(c => c.length && c !== "x")));
+                if (lost && typeof window !== "undefined" && !window.confirm(`Bars ${cutTo + 1}–${scoreOpen.to} have music in them. Shorten ${scoreOpen.name} and lose it? ⌘Z undoes it.`)) return;
+                scoreFormOp(sc => resizeSection(sc, i, n), i); }}>
+                {[...new Set([2, 4, 6, 8, 12, 16, 24, 32, scoreOpen.n])].sort((a, b) => a - b).map(n => <option key={n} value={n}>{n} bars</option>)}
+              </select>
+            </label>
+            <button className="mini" disabled={scoreSec === 0} onClick={() => scoreFormOp(sc => moveSection(sc, scoreSec, -1), scoreSec - 1)}
+              title="Move this section earlier in the song">◀ Earlier</button>
+            <button className="mini" disabled={scoreSec >= scoreSpans.length - 1} onClick={() => scoreFormOp(sc => moveSection(sc, scoreSec, 1), scoreSec + 1)}
+              title="Move this section later in the song">Later ▶</button>
+            <label className="secopt" style={{ flex: "0 0 auto" }} title="Add a section straight after this one. Another verse or chorus arrives with the music it shares.">
+              <select value="" aria-label="Add a section after this one" onChange={e => {
+                const t = e.target.value; if (t) scoreFormOp(sc => addSection(sc, scoreSec, t), scoreSec + 1); }}>
+                <option value="">＋ Add section…</option>
+                {[...new Set([...SCORE_ADD_SECTIONS, ...scoreSpans.map(x => x.t)])].map(t => <option key={t} value={t}>{SCORE_SECTIONS[t][0]}</option>)}
+              </select>
+            </label>
+            <button className="mini" disabled={scoreSpans.length < 2} onClick={() => {
+              const only = !scoreOpen.linked && ["treble", "bass", "chords"].some(l => score[l].bars.slice(scoreOpen.from, scoreOpen.to).some(b => b.some(c => c.length && c !== "x")));
+              if (only && typeof window !== "undefined" && !window.confirm(`Remove ${scoreOpen.name} and the music in it? ⌘Z undoes it.`)) return;
+              scoreFormOp(sc => removeSection(sc, scoreSec), scoreSec); }}
+              title="Take this section out of the song">🗑 Remove</button>
+          </div>}
+        </>)}
+        <div className="row gridhdr">
           <label className="secopt" title="Beats in a bar. Changing it keeps every note on its beat; beats past the end of a shorter bar are dropped.">
             <span className="optlbl">time</span>
             <select value={score.beats} onChange={e => setScore(sc => setScoreMeter(sc, +e.target.value, sc.sub))}>
@@ -3770,37 +3902,37 @@ export default function ProgressionWheel() {
             title="Show the score written out on a grand staff underneath the grids">𝄞 Staff</button>
         </div>
         <div className="row gridhdr">
-          <span className="gridname">{scoreN} bar{scoreN === 1 ? "" : "s"}</span>
-          <button className="mini" onClick={() => scoreAppend(1)} title="Add a bar at the end">＋ 1 bar</button>
-          <button className="mini" onClick={() => scoreAppend(4)} title="Add four bars at the end">＋ 4</button>
-          <button className="mini" onClick={() => scoreAppend(8)} title="Add eight bars at the end">＋ 8</button>
+          <span className="gridname">{scoreGrow ? `${scoreGrow.name}: ${scoreGrow.n}` : scoreN} bar{(scoreGrow ? scoreGrow.n : scoreN) === 1 ? "" : "s"}</span>
+          <button className="mini" onClick={() => scoreAppend(1)} title={scoreGrow ? `Add a bar to the end of ${scoreGrow.name}` : "Add a bar at the end"}>＋ 1 bar</button>
+          <button className="mini" onClick={() => scoreAppend(4)} title={scoreGrow ? `Add four bars to the end of ${scoreGrow.name}` : "Add four bars at the end"}>＋ 4</button>
+          <button className="mini" onClick={() => scoreAppend(8)} title={scoreGrow ? `Add eight bars to the end of ${scoreGrow.name}` : "Add eight bars at the end"}>＋ 8</button>
           {sel != null ? (<>
             <span className="gridname">· bar {sel + 1}:</span>
-            <button className="mini" disabled={sel === 0} onClick={() => scoreBarOp(sc => moveBar(sc, sel, sel - 1), sel - 1)}
+            <button className="mini" disabled={sel === selLo} onClick={() => scoreBarOp((sc, b) => moveBar(sc, b, b - 1), -1)}
               title="Move this bar one place earlier">◀</button>
-            <button className="mini" disabled={sel >= scoreN - 1} onClick={() => scoreBarOp(sc => moveBar(sc, sel, sel + 1), sel + 1)}
+            <button className="mini" disabled={sel >= selHi - 1} onClick={() => scoreBarOp((sc, b) => moveBar(sc, b, b + 1), 1)}
               title="Move this bar one place later">▶</button>
-            <button className="mini" onClick={() => scoreBarOp(sc => addBars(sc, 1, sel), sel + 1)}
+            <button className="mini" onClick={() => scoreBarOp((sc, b) => addBars(sc, 1, b), 1)}
               title="Insert an empty bar before this one">＋ before</button>
-            <button className="mini" onClick={() => scoreBarOp(sc => addBars(sc, 1, sel + 1), sel + 1)}
+            <button className="mini" onClick={() => scoreBarOp((sc, b) => addBars(sc, 1, b + 1), 1)}
               title="Insert an empty bar after this one">＋ after</button>
-            <button className="mini" onClick={() => scoreBarOp(sc => duplicateBars(sc, sel, 1), sel + 1)}
+            <button className="mini" onClick={() => scoreBarOp((sc, b) => duplicateBars(sc, b, 1), 1)}
               title="Copy this bar and put the copy straight after it">⧉ Duplicate</button>
-            <button className="mini" onClick={() => scoreBarOp(sc => duplicateBars(sc, Math.max(0, sel - 3), Math.min(4, sel + 1)), sel + 1)}
+            <button className="mini" onClick={() => scoreBarOp((sc, b) => duplicateBars(sc, Math.max(0, b - 3), Math.min(4, b + 1)), 1)}
               title="Copy the four bars ending at this one and put the copy straight after them — a repeated phrase">⧉ last 4</button>
-            <button className="mini" onClick={() => scoreBarOp(sc => clearBars(sc, sel, 1), sel)}
+            <button className="mini" onClick={() => scoreBarOp((sc, b) => clearBars(sc, b, 1), 0)}
               title="Empty this bar on every part">⌫ Clear</button>
-            <button className="mini" disabled={scoreN <= 1} onClick={() => scoreBarOp(sc => removeBars(sc, sel, 1), Math.min(sel, scoreN - 2))}
+            <button className="mini" disabled={selHi - selLo <= 1} onClick={() => scoreBarOp((sc, b) => removeBars(sc, b, 1), 0)}
               title="Delete this bar — the bars after it move up">🗑 Delete</button>
           </>) : <span className="gridname" style={{ opacity: .7 }}>· tap a bar number to insert, copy, move or delete it</span>}
         </div>
         <div className="row gridhdr">
-          <button className="mini" disabled={from === 0} onClick={() => setScoreView(v => ({ ...v, from: Math.max(0, from - v.len) }))}>◀</button>
+          <button className="mini" disabled={from === scoreWin.lo} onClick={() => scorePage(Math.max(scoreWin.lo, from - scoreView.len))}>◀</button>
           <span className="gridname">bars {from + 1}–{to} of {scoreN}</span>
-          <button className="mini" disabled={to >= scoreN} onClick={() => setScoreView(v => ({ ...v, from: from + v.len }))}>▶</button>
+          <button className="mini" disabled={to >= scoreWin.hi} onClick={() => scorePage(from + scoreView.len)}>▶</button>
           <div className="seg" title="How many bars the grids show at once">
             {[4, 8, 16].map(k => <button key={k} className={scoreView.len === k ? "on" : ""}
-              onClick={() => setScoreView({ from: Math.floor(from / k) * k, len: k })}>{k}</button>)}
+              onClick={() => setScoreView({ from: scoreWin.lo + Math.floor((from - scoreWin.lo) / k) * k, len: k })}>{k}</button>)}
           </div>
         </div>
 
@@ -3848,7 +3980,7 @@ export default function ProgressionWheel() {
         {partBench("bass")}
 
         {scoreStaff && <div className="scorewrap" style={{ marginTop: 12 }}>
-          <NotationScore measures={scoreStaffMeasures} instr="piano" meloBeats={scoreC} sub={score.sub} />
+          <NotationScore measures={scoreOpen ? scoreStaffMeasures.slice(scoreWin.lo, scoreWin.hi) : scoreStaffMeasures} instr="piano" meloBeats={scoreC} sub={score.sub} />
         </div>}
         {tips && <p className="keytag" style={{ marginTop: 6 }}>
           Write a song that runs from start to finish rather than round a loop. Paint notes on the treble
@@ -5923,6 +6055,7 @@ export default function ProgressionWheel() {
      live from the song's, so the ±5 and tap tempo work while it plays. */
   const startScore = (fromBar = 0) => {
     stopMetro();
+    scoreFollow.current = true;
     const sc = score;
     const AC = window.AudioContext || window.webkitAudioContext;
     const ctx = new AC();
@@ -5988,6 +6121,13 @@ export default function ProgressionWheel() {
         if (loop.on) {
           const to = [loop.to, now.written].map(k => Math.min(k * now.cols, now.total)).find(c => c > startCol);
           if (to) end = to;
+          // round the section being played, then on to whichever section's tab is open by then
+          const spans = loop.to === -1 && loop.sec != null ? formSpans(now.doc) : [];
+          if (spans[loop.sec]) {
+            const bar = Math.floor((entering ? col : col - 1) / now.cols);
+            end = (spans.find(s => bar >= s.from && bar < s.to) || spans[loop.sec]).to * now.cols;
+            startCol = spans[loop.sec].from * now.cols;
+          }
         }
         if (col >= end) {
           if (!loop.on) {                            // the end: let the room ring, then stop
@@ -6064,7 +6204,7 @@ export default function ProgressionWheel() {
       sessionTracks.forEach(tr => { if (tr.clips[0]) launchSessionClip(tr.id, tr.clips[0].id); });
       return;
     }
-    if (tab === "score") { startScore(scoreSel != null ? scoreSel : 0); return; }
+    if (tab === "score") { startScore(scoreSel != null ? scoreSel : scoreOpen ? scoreOpen.from : 0); return; }
     if (tab === "sketch") {
       loopRef.current = { groove: true, len: grooveInst.nbars };
       setLoopSec(GROOVE);
@@ -7570,7 +7710,7 @@ export default function ProgressionWheel() {
     // a score saved before it remembered its mode is in whatever mode its song was saved in
     { const sc = songScore(s), pr = PROGRESSIONS[s.progId];
       setScoreRaw(sc.mode ? sc : scoreInMode(sc, s.mode || modeId(pr && pr.mode))); }
-    setScoreSel(null); setScoreView(v => ({ ...v, from: 0 }));
+    setScoreSel(null); setScoreSec(null); setScoreView(v => ({ ...v, from: 0 }));
     setMelSel({ key:"", layer:0, notes:{} }); setNarUndo(null); setVaryIn({});
     setIoNote("Loaded “" + s.name + "”.");
   };
@@ -7618,7 +7758,7 @@ export default function ProgressionWheel() {
     setSecTrackLayers({}); setTrackTab({});
     // melodies, the narrative dials, and the per-section writing state that pointed at them
     setMelos({ progId:"", secs:{} }); setSecNar({}); setNarSel({ key:"", id:"" }); setNarUndo(null);
-    setScoreRaw(newScore(barBeats)); setScoreSel(null); setScoreView(v => ({ ...v, from: 0 }));
+    setScoreRaw(newScore(barBeats)); setScoreSel(null); setScoreSec(null); setScoreView(v => ({ ...v, from: 0 }));
     setVarySt({ key:"", val:1 }); setNarSyncSt({ key:"", val:0 }); setNarInSt({ key:"", val:false });
     setVaryIn({}); setSyncIn({}); setLiftSt({}); setRiffSeed({});
     setMelSel({ key:"", layer:0, notes:{} }); setMelTab({}); setSugSel({}); setRhySel({});
@@ -10335,6 +10475,11 @@ export default function ProgressionWheel() {
         .mcell.scell { height:20px; position:relative; overflow:visible; }
         .scell .sclbl { position:absolute; left:2px; top:2px; font-size:var(--fs-xs); font-weight:700; white-space:nowrap; pointer-events:none; z-index:1; }
         .mbar.sbar { cursor:pointer; background:var(--line); color:var(--muted); text-align:left; padding-left:4px; }
+        .sctabs { display:flex; gap:4px; overflow-x:auto; margin:8px 0 4px; padding-bottom:4px; -webkit-overflow-scrolling:touch; }
+        .sctab { flex:0 0 auto; min-height:40px; padding:6px 12px; font-family:inherit; font-size:var(--fs-md); cursor:pointer; white-space:nowrap;
+          background:var(--bg); color:var(--muted); border:1px solid var(--line-2); border-top:3px solid var(--line-2); border-radius:var(--r-sm); }
+        .sctab.on { background:var(--ink-serif); color:var(--surface); font-weight:600; }
+        .sctab.now { box-shadow:inset 0 -3px 0 currentColor; }
         .mbar.sbar.on { background:var(--ink-serif); color:var(--surface); }
         .mini.schip.on { outline:2px solid var(--ink-serif); outline-offset:1px; }
         .mcell.mv { touch-action:none; }
