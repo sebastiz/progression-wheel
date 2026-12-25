@@ -4433,6 +4433,25 @@ console.log(`drum patterns: ${drum16} at sixteenths`);
   if (JSON.stringify(M.songScore(JSON.parse(JSON.stringify(doc)))) !== JSON.stringify(sc))
     problems.push("score: the score does not survive a saved song");
   if (S.scoreBars(M.songScore({ progId: "pop" })) !== 8) problems.push("score: a song saved before the Score tab should load an empty score");
+  /* changing mode: a score written in one scale is wholly in the next one, note for note by degree,
+     and every mode there and back — chromatic notes included — returns exactly what was written */
+  {
+    const full = S.scoreInMode(S.newScore(4, 4, 2), "ionian");
+    for (let s = 0; s < 25; s++) full.treble.bars[s >> 4][s & 15].push(s);
+    full.bass.bars[0][0].push(3, 4);
+    const was = JSON.stringify(full);
+    for (const id of theory.MODE_IDS) {
+      const there = S.scoreInMode(full, id), semis = theory.MODES[id].semis;
+      theory.MODES.ionian.semis.forEach((s, d) => {
+        if (there.treble.bars[0][s][0] !== semis[d]) problems.push(`score: ${id} did not keep degree ${d + 1}`);
+      });
+      if (there.bass.bars[0][0].length !== 2 || there.bass.bars[0][0][0] === there.bass.bars[0][0][1]) problems.push(`score: ${id} merged two notes`);
+      if (JSON.stringify(S.scoreInMode(there, "ionian")) !== was) problems.push(`score: ionian → ${id} → ionian is not lossless`);
+      if (S.unpackScore(S.packScore(there)).mode !== id) problems.push(`score: a saved score forgot it was in ${id}`);
+    }
+    if (JSON.stringify(full) !== was) problems.push("score: scoreInMode mutated the score it was handed");
+    if (S.packScore(S.scoreInMode(S.newScore(), "dorian")) !== null) problems.push("score: a mode alone should not make an untouched score cost anything");
+  }
   // a held note is one note; a chord rings until the next token, across barlines
   const notes = S.partNotes(sc.treble.bars);
   if (notes.length !== 1 || notes[0].dur !== 2) problems.push("score: adjacent cells of one pitch should read as one held note");

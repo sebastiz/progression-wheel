@@ -136,6 +136,10 @@ on the bass clef.
   draw, start a stroke on a note to rub out, tap on a phone. The same pitch in neighbouring cells is
   one held note. Each grid shows two octaves of the key's notes; **♯♭ Chromatic** shows all twelve
   for the odd note outside the key (a row that already has a note on it always shows).
+- **Key and mode.** The **key** and **mode** menus at the top are the same ones as on the Write tab,
+  with the notes they give listed beside them. Change either and the rows you can write on change to
+  the new scale. Notes already written move with it: a new key transposes them, a new mode keeps each
+  on its scale degree (the E of C major becomes the E♭ of C minor), and changing back restores them.
 - **Chords on the bass clef.** The palette above the chord lane is the chords the chord picker holds,
   coloured by function. Pick one and tap the lane where it should start: it rings until the next
   chord, or until a **✕ Stop**, across barlines — one chord at the top of a bar holds the whole bar.
@@ -158,7 +162,7 @@ on the bass clef.
 - **⬇ MIDI** exports melody, bass and chords on named tracks, in the score's time signature and the
   song's key signature.
 
-The score is written in the song's key, so changing key transposes it with everything else. It saves
+The score is written in the song's key, so changing key, here or on the Write tab, moves it with everything else. It saves
 with a sketch, travels in a share link and undoes with ⌘Z like any other edit.
 
 ## Song structures

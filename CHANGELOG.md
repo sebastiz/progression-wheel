@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased
+- **The Score tab's notes follow the key.** The key and mode menus are now on the Score tab too, with
+  the scale's notes spelled out beside them, so you can see what you are choosing from. Changing mode
+  used to swap the empty rows but leave every written note, and its row, in the old scale; notes now
+  keep their scale degree (the E of C major becomes the E♭ of C minor) and come back exactly if you
+  change back. Changing key or mode during playback is heard straight away.
 - **A Score tab, for writing a whole song rather than a loop.** Everything else in the app is built
   round the chord loop and the sections that repeat it, which is how dance music is made and not how
   most songs are. The new **🎶 Score** tab is a song written out bar by bar on a grand staff: a
