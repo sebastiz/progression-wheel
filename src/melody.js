@@ -881,10 +881,9 @@ const winFor = (u, width) => {
 const chordSnap = (deg, cd, nd) => {
   if (cd == null) return deg;
   let best = deg, bd = Infinity;
-  for (const t of [cd, cd + 2, cd + 4]) {
-    const x = ((t % nd) + nd) % nd;
+  // every octave the grid has: one on a section's, two on the score's
+  for (const t of [cd, cd + 2, cd + 4]) for (let x = wrap7(t); x < nd; x += 7)
     if (Math.abs(x - deg) < bd) { bd = Math.abs(x - deg); best = x; }
-  }
   return best;
 };
 // walk a section slot by slot. `colsOf(bar)` picks that bar's columns; `degAt` returns the degree
@@ -1357,7 +1356,7 @@ const shufflePitches = (bars, { nd = 7, seed = 0, level = 1 } = {}) => {
 };
 
 // a bar list as one comparable string — enough to tell whether an edit actually landed
-const barsKey = bars => bars.map(b => b.map(c => (c && c.length ? c[0] : ".")).join("")).join("|");
+const barsKey = bars => bars.map(b => b.map(c => (c && c.length ? c[0] : ".")).join(",")).join("|");
 
 /* The edit walk itself, over the bars it is given and in place — the engine both varyBars (a later
    pass of a whole section) and varyWithin (a repeat of a motif inside one section) drive. Returns
@@ -1682,6 +1681,8 @@ const sequenceSection = (bars, { nd = 7, level = 1, dir = 1 } = {}) => {
    statement is the call and is left alone, same as every other repeat-based edit here. Idempotent
    rather than leveled: a restatement that already resolves home has nothing further for a second
    press to do. */
+// the tonic nearest a degree — always 0 on a one-octave grid, and one of three on the score's two
+const tonicNear = (d, nd = 7) => Math.min(Math.floor((nd - 1) / 7), Math.max(0, nd > 7 ? Math.round(d / 7) : 0)) * 7;
 const answerSection = (bars, { nd = 7 } = {}) => {
   const out = bars.map(bar => bar.map(col => [...(col || [])]));
   const none = { bars: out, span: 0, repeats: 0, varied: 0 };
@@ -1693,9 +1694,9 @@ const answerSection = (bars, { nd = 7 } = {}) => {
     const notes = barNotes(out.slice(r.at, r.at + best.span).flat());
     if (!notes.length) return;
     const last = notes[notes.length - 1];
-    if (last.d === 0) return;                            // already resolves home
+    if (last.d % 7 === 0) return;                          // already resolves home
     const flat = out.slice(r.at, r.at + best.span).flat();
-    for (let k = 0; k < last.len; k++) flat[last.c + k] = [0];
+    for (let k = 0; k < last.len; k++) flat[last.c + k] = [tonicNear(last.d, nd)];
     // write the flattened slice back into its own bars
     let ci = 0;
     for (let bi = r.at; bi < r.at + best.span; bi++)
@@ -1892,4 +1893,4 @@ const NARRATIVES = [
        return s.i === 0 ? tone + 1 : tone; }); } },
 ];
 
-export { LSEP, MEL_GRIDS, gridSub, MOD_GROUPS, MODS, MOD_BY_KEY, LFO_RATES, ECHO_TIMES, euclidHit, modOf, modCount, VARIATIONS, DECORATE_VARIATIONS, decorateSection, REARRANGE_VARIATIONS, shufflePitches, RESHAPE_TYPES, VARY_LEVELS, SAME_MOTIF, barNotes, motifRuns, sameMotif, unitSpans, varyBars, varyPass, varyWithin, varyWithinPick, varyWhole, ARPS, ARP_BY_ID, ARP_RATES, GATES, GATE_BY_ID, LAYER_FX, hash01, layerFx, LAYER_DEFAULT_INSTR, LAYER_DEFAULT_OCT, LAYER_DEFAULT_VOL, LAYER_INK, LAYER_NAMES, LAYER_OCT_MAX, LAYER_OCT_MIN, MAX_LAYERS, MELODY_PATTERNS, NARRATIVES, RHYTHMS, RHYTHM_BY_ID, ROLE_LIFT, ROLE_N, ROLE_RHYTHM, blankBars, chordSnap, clampDeg, colPrefs, isHook, layBar, layerGain, nCols, narBars, pickSpread, qbeats, rescaleBar, rhythmSpots, roleLift, roleN, winFor, withLens, wrap7, rampAt, PART_MOVES, partMoveOf, DRUM_MOVES, fillHitAt };
+export { LSEP, tonicNear, MEL_GRIDS, gridSub, MOD_GROUPS, MODS, MOD_BY_KEY, LFO_RATES, ECHO_TIMES, euclidHit, modOf, modCount, VARIATIONS, DECORATE_VARIATIONS, decorateSection, REARRANGE_VARIATIONS, shufflePitches, RESHAPE_TYPES, VARY_LEVELS, SAME_MOTIF, barNotes, motifRuns, sameMotif, unitSpans, varyBars, varyPass, varyWithin, varyWithinPick, varyWhole, ARPS, ARP_BY_ID, ARP_RATES, GATES, GATE_BY_ID, LAYER_FX, hash01, layerFx, LAYER_DEFAULT_INSTR, LAYER_DEFAULT_OCT, LAYER_DEFAULT_VOL, LAYER_INK, LAYER_NAMES, LAYER_OCT_MAX, LAYER_OCT_MIN, MAX_LAYERS, MELODY_PATTERNS, NARRATIVES, RHYTHMS, RHYTHM_BY_ID, ROLE_LIFT, ROLE_N, ROLE_RHYTHM, blankBars, chordSnap, clampDeg, colPrefs, isHook, layBar, layerGain, nCols, narBars, pickSpread, qbeats, rescaleBar, rhythmSpots, roleLift, roleN, winFor, withLens, wrap7, rampAt, PART_MOVES, partMoveOf, DRUM_MOVES, fillHitAt };

@@ -224,6 +224,16 @@ function scoreChordMap(sc, loop = []) {
     return bar.some(Boolean) || !loop.length ? bar : bar.map(() => loop[b % loop.length]);
   });
 }
+/* The melody tools work in scale steps, so the score's parts are handed to them that way: 0 is the
+   tonic at the bottom of the grid, 7 the one above it, 14 the top. Notes outside the key have no
+   step; they are left out on the way in and put back where they were on the way out. */
+const SCORE_STEPS = 15;
+const scoreSteps = (bars, semis) => bars.map(bar => bar.map(cell => cell
+  .map(s => { const i = semis.indexOf(s % 12); return i < 0 ? null : i + 7 * Math.floor(s / 12); })
+  .filter(d => d != null)));
+const stepsToScore = (degBars, semis, old = []) => degBars.map((bar, b) => bar.map((cell, c) => [
+  ...cell.map(d => semis[d % 7] + 12 * Math.floor(d / 7)),
+  ...((old[b] && old[b][c]) || []).filter(s => !semis.includes(s % 12))]));
 /* A melody pattern writes scale degrees inside one octave; the score has two. This lays each degree
    in whichever octave keeps the line moving smoothly, with a gentle pull to the middle of the grid
    so it does not drift off an end. Only the key's own notes can come out, because only the scale's
@@ -446,4 +456,4 @@ function chordHits(sc, ch) {
   return out;
 }
 
-export { SCORE_BASSLINES, SCORE_BEATS, SCORE_CHORD_STYLES, SCORE_MAX_BARS, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, blankScoreBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, packScore, parseChordTok, partBase, partMidi, partNotes, removeBars, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreWritten, setScoreMeter, suggestBassline, unpackScore, writeScoreBars };
+export { SCORE_BASSLINES, SCORE_BEATS, SCORE_STEPS, SCORE_CHORD_STYLES, SCORE_MAX_BARS, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, blankScoreBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, packScore, parseChordTok, partBase, partMidi, partNotes, removeBars, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreSteps, scoreWritten, setScoreMeter, stepsToScore, suggestBassline, unpackScore, writeScoreBars };

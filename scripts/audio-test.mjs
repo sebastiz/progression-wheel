@@ -4433,6 +4433,36 @@ console.log(`drum patterns: ${drum16} at sixteenths`);
   if (JSON.stringify(M.songScore(JSON.parse(JSON.stringify(doc)))) !== JSON.stringify(sc))
     problems.push("score: the score does not survive a saved song");
   if (S.scoreBars(M.songScore({ progId: "pop" })) !== 8) problems.push("score: a song saved before the Score tab should load an empty score");
+  /* the melody tools on the score: every one, in every mode, over two octaves — still in the key, still
+     on the grid, and a chromatic note left exactly where it was */
+  {
+    const hookNotes = [7, 9, 11, 8, 12, 14, 10, 7], nd = S.SCORE_STEPS; let ran = 0;
+    for (const id of theory.MODE_IDS) {
+      const semis = theory.MODES[id].semis, off = [...Array(12).keys()].find(s => !semis.includes(s));
+      const w = S.newScore(4, 2, 4);
+      w.treble.bars.forEach(b => b.forEach((c, i) => { if (i % 2 === 0) c.push(...S.stepsToScore([[[hookNotes[i]]]], semis)[0][0]); }));
+      w.treble.bars[1][3].push(off);
+      const base = S.scoreSteps(w.treble.bars, semis);
+      if (JSON.stringify(S.stepsToScore(base, semis, w.treble.bars)) !== JSON.stringify(w.treble.bars)) problems.push(`score: steps → notes is not lossless in ${id}`);
+      const u = { bars: base, nd, sub: 2, chordDegs: [0, 3, 4, 0] };
+      const outs = [M.varyWithin(base, { nd, amount: 3, seed: 5 }).bars, M.decorateSection(base, { nd, seed: 5, level: 3 }).bars,
+        M.varyWhole(base, { nd, seed: 5, level: 3, pool: M.REARRANGE_VARIATIONS }).bars, M.shufflePitches(base, { nd, seed: 5, level: 6 }).bars,
+        ...M.VARIATIONS.map(v => M.varyWhole(base, { id: v.id, nd, seed: 9, level: 3 }).bars),
+        ...M.RESHAPE_TYPES.map(t => t.apply(base, { nd, level: 1 }).bars), M.syncopateBars(base, 2, 2), ...M.hookPool(base, { n: 8, seed: 3, nd }),
+        ...M.hookReport(u).checks.filter(c => c.fix).map(c => c.fix(base, u))];
+      for (const o of outs) {
+        ran++;
+        const back = S.stepsToScore(o, semis, w.treble.bars), flat = back.flat().flat();
+        if (o.length !== 4 || o.some(b => b.length !== 8)) problems.push("score: a melody tool changed the grid's shape");
+        if (flat.some(s => !(s >= 0 && s < S.SCORE_ROWS))) problems.push("score: a melody tool left the grid");
+        if (flat.filter(s => !semis.includes(s % 12)).length !== 1 || !back[1][3].includes(off)) problems.push(`score: a melody tool moved or added an out-of-key note in ${id}`);
+      }
+      const ans = M.RESHAPE_TYPES.find(t => t.id === "answer").apply(base, { nd, level: 1 }).bars;
+      if (ans[3].filter(c => c.length).pop()[0] !== 7) problems.push("score: an answer should come home to the nearest tonic");
+    }
+    if (M.tonicNear(6, 7) !== 0 || M.tonicNear(12, 15) !== 14 || M.tonicNear(3, 15) !== 0) problems.push("tonicNear picked the wrong tonic");
+    console.log(`score: ${ran} melody-tool edits over two octaves, all in key`);
+  }
   // the loop turns back after the last thing placed, not after a chord's ring or a stop left by ＋ bars
   {
     const w = S.newScore(4, 2, 8);
