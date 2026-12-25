@@ -140,6 +140,12 @@ on the bass clef.
   with the notes they give listed beside them. Change either and the rows you can write on change to
   the new scale. Notes already written move with it: a new key transposes them, a new mode keeps each
   on its scale degree (the E of C major becomes the E♭ of C minor), and changing back restores them.
+- **Suggestions.** **✨ Suggest melody** offers the melody patterns, rhythms and start notes of the
+  Suggest tab, written over the score's chords in the current key. **✨ Suggest bassline** offers
+  eight left-hand lines that follow the chords, including one that changes mid-bar. Each writes to the
+  bars on screen, the selected bar, only the empty bars, or the whole score. Bars with no chord in
+  the lane follow the chord picker's progression. A bass note follows its chord, so a borrowed chord
+  brings its own root with it.
 - **Chords on the bass clef.** The palette above the chord lane is the chords the chord picker holds,
   coloured by function. Pick one and tap the lane where it should start: it rings until the next
   chord, or until a **✕ Stop**, across barlines — one chord at the top of a bar holds the whole bar.
@@ -156,7 +162,8 @@ on the bass clef.
   stays written and drops out of the sound, the staff and the MIDI file.
 - **Playing.** **▶ From the top**, or select a bar and **▶ From bar N**; the transport's Play and the
   space bar do the same on this tab, at the song's tempo. **🔁 Loop** goes back round to where it
-  started.
+  started after the last bar with anything written in it, or after the bar you pick. Anything you
+  change while it plays is heard as soon as the playhead reaches it.
 - **The staff.** **𝄞 Staff** draws the score underneath as you write — the melody on the treble
   staff, the bassline and the chords (in gold) on the bass staff, chord symbols and bar numbers above.
 - **⬇ MIDI** exports melody, bass and chords on named tracks, in the score's time signature and the

@@ -5,7 +5,14 @@
   the scale's notes spelled out beside them, so you can see what you are choosing from. Changing mode
   used to swap the empty rows but leave every written note, and its row, in the old scale; notes now
   keep their scale degree (the E of C major becomes the E♭ of C minor) and come back exactly if you
-  change back. Changing key or mode during playback is heard straight away.
+  change back.
+- **✨ Suggest melody and ✨ Suggest bassline on the Score tab.** The melody patterns of the Suggest tab,
+  laid over the score's own chords and two octaves, and eight written basslines that follow the chord
+  lane. Write to the bars on screen, the selected bar, the empty bars or the whole score.
+- **The Score tab plays what is written now, not what was written at ▶.** Notes, chords, bars, sounds,
+  levels, key and mode can all be changed while it plays. **🔁 Loop** used to play every empty bar at the
+  end before going round; it now turns back after the last bar written, or the bar you pick, and
+  starting part-way through a held chord picks the chord up.
 - **A Score tab, for writing a whole song rather than a loop.** Everything else in the app is built
   round the chord loop and the sections that repeat it, which is how dance music is made and not how
   most songs are. The new **🎶 Score** tab is a song written out bar by bar on a grand staff: a

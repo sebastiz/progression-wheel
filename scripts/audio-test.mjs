@@ -4433,6 +4433,45 @@ console.log(`drum patterns: ${drum16} at sixteenths`);
   if (JSON.stringify(M.songScore(JSON.parse(JSON.stringify(doc)))) !== JSON.stringify(sc))
     problems.push("score: the score does not survive a saved song");
   if (S.scoreBars(M.songScore({ progId: "pop" })) !== 8) problems.push("score: a song saved before the Score tab should load an empty score");
+  // the loop turns back after the last thing placed, not after a chord's ring or a stop left by ＋ bars
+  {
+    const w = S.newScore(4, 2, 8);
+    if (S.scoreWritten(w) !== 8) problems.push("score: an empty score should loop whole");
+    w.chords.bars[1][0] = "0:maj"; w.chords.bars[4][0] = "x"; w.chords.bars[6][0] = "x";
+    if (S.scoreWritten(w) !== 4) problems.push(`score: written length ${S.scoreWritten(w)}, wanted 4`);
+    w.treble.bars[4][7].push(0);
+    if (S.scoreWritten(w) !== 5) problems.push("score: a note should extend the written length");
+  }
+  /* suggestions: in the key, on the grid, moving, and leaving every other bar alone — in every
+     meter, grid and mode, over diatonic chords, a mid-bar change and an empty lane */
+  {
+    let lines = 0;
+    for (const beats of S.SCORE_BEATS) for (const [sub] of S.SCORE_SUBS) for (const id of theory.MODE_IDS) {
+      const semis = theory.MODES[id].semis, w = S.newScore(beats, sub, 6);
+      const triad = d => { const iv = [2, 4].map(k => ((semis[(d + k) % 7] - semis[d]) % 12 + 12) % 12);
+        return { r: semis[d], q: iv[0] === 3 ? "min" : "maj", ok: iv[1] === 7 && (iv[0] === 3 || iv[0] === 4) }; };
+      const good = [0, 1, 2, 3, 4, 5, 6].map(triad).filter(c => c.ok);
+      const tok = c => c.r + ":" + c.q;
+      w.chords.bars[0][0] = tok(good[0]); w.chords.bars[0][sub] = tok(good[1]); w.chords.bars[2][0] = "x";
+      for (const l of S.SCORE_BASSLINES) {
+        const bars = S.suggestBassline(w, l.id, 0, 6, semis, good); lines++;
+        if (bars.length !== 6 || bars.some(b => b.length !== beats * sub || !b.some(c => c.length))) problems.push(`score: bassline ${l.id} left a bar empty in ${beats}/4`);
+        if (bars.flat().flat().some(s => !(s >= 0 && s < S.SCORE_ROWS) || !semis.includes(s % 12))) problems.push(`score: bassline ${l.id} left the key or the grid in ${id}`);
+        if (bars[0][0][0] !== good[0].r || bars[0][sub][0] % 12 !== good[1].r) problems.push(`score: bassline ${l.id} missed a chord change`);
+      }
+      for (const p of M.MELODY_PATTERNS.filter(x => !x.needs && !x.id.startsWith("bass"))) for (const rh of ["straight", "offbeat"]) {
+        const spots = M.rhythmSpots(rh, beats * sub, sub, beats); lines++;
+        const degs = p.gen({ nBars: 6, B: beats * sub, sub, start: 2, cols: spots.map(x => x.c), lens: spots.map(x => x.len), chordDegs: [0, 3, null, 4, 5, 1] });
+        const bars = S.melodyToScore(degs, semis);
+        if (bars.length !== 6 || bars.some(b => b.length !== beats * sub) || !bars.flat().flat().length) problems.push(`score: melody ${p.id} does not fit ${beats}/4`);
+        if (bars.flat().flat().some(s => !(s >= 0 && s < S.SCORE_ROWS) || !semis.includes(s % 12))) problems.push(`score: melody ${p.id} left the key or the grid in ${id}`);
+      }
+    }
+    const w = S.newScore(4, 2, 4); w.bass.bars[1][0].push(5);
+    const g = S.writeScoreBars(w, "bass", 0, S.suggestBassline(w, "root", 0, 4, theory.MODES.ionian.semis, [{ r: 0, q: "maj" }]), true);
+    if (JSON.stringify(g.bass.bars[1]) !== JSON.stringify(w.bass.bars[1]) || g.bass.bars[0][0][0] !== 0) problems.push("score: filling the gaps touched a written bar");
+    console.log(`score: ${lines} suggested lines in key and on the grid`);
+  }
   /* changing mode: a score written in one scale is wholly in the next one, note for note by degree,
      and every mode there and back — chromatic notes included — returns exactly what was written */
   {

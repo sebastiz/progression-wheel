@@ -194,6 +194,118 @@ function chordVoicing(r, q, tonic) {
   return chordIvs(q).map(iv => root + iv);
 }
 
+/* ---- how much of the score is written ----
+   Bars from the top to the last one with anything placed in it — what 🔁 Loop goes round when it is
+   not told where to turn back, so the empty bars waiting at the end are not played as silence. A
+   chord counts from where it is placed, not for as long as it would ring; a ✕ counts only when it
+   is ending a chord. An empty score counts whole. */
+function scoreWritten(sc) {
+  let end = 0;
+  for (const p of SCORE_PARTS) sc[p].bars.flat().forEach((c, i) => { if (c.length) end = Math.max(end, i + 1); });
+  let ringing = false;
+  sc.chords.bars.flat().forEach((tok, i) => {
+    if (!tok) return;
+    if (tok !== "x") { end = Math.max(end, i + 1); ringing = true; }
+    else if (ringing) { end = Math.max(end, i); ringing = false; }
+  });
+  return Math.ceil(end / scoreCols(sc)) || scoreBars(sc);
+}
+
+/* ---- suggestions ----
+   What a suggested line is written over: the chord sounding at every column, bar by bar, from the
+   chord lane. A bar with no chord anywhere in it borrows the loop's own (one chord a bar, round and
+   round), so a line can be suggested before any chord has been placed. `loop` is [{ r, q }]. */
+function scoreChordMap(sc, loop = []) {
+  const cols = scoreCols(sc), n = scoreBars(sc);
+  const flat = Array.from({ length: n * cols }, () => null);
+  for (const ch of chordSpans(sc.chords.bars)) for (let i = 0; i < ch.dur; i++) flat[ch.col + i] = { r: ch.r, q: ch.q };
+  return Array.from({ length: n }, (_, b) => {
+    const bar = flat.slice(b * cols, (b + 1) * cols);
+    return bar.some(Boolean) || !loop.length ? bar : bar.map(() => loop[b % loop.length]);
+  });
+}
+/* A melody pattern writes scale degrees inside one octave; the score has two. This lays each degree
+   in whichever octave keeps the line moving smoothly, with a gentle pull to the middle of the grid
+   so it does not drift off an end. Only the key's own notes can come out, because only the scale's
+   semitones go in. */
+function melodyToScore(degBars, semis) {
+  let prev = 9;
+  return degBars.map(bar => bar.map(cell => cell.map(d => {
+    let best = semis[d], cost = Infinity;
+    for (let s = semis[d]; s < SCORE_ROWS; s += 12) {
+      const c = Math.abs(s - prev) + 0.35 * Math.abs(s - 9);
+      if (c < cost) { cost = c; best = s; }
+    }
+    return (prev = best);
+  })));
+}
+/* Basslines for the bass part. Each is given the length of one chord in beats and says where its
+   notes fall — [beat, length, token] — with R the root, T the third, F the fifth, O the octave.
+   Neighbouring cells of one pitch are one held note, so a repeated note always leaves a gap. */
+const stepsOf = (len, step, f) => Array.from({ length: Math.ceil(len / step) }, (_, i) => f(i * step, i));
+const SCORE_BASSLINES = [
+  { id: "root", name: "Held roots", desc: "One long root under each chord. The plainest thing that works, and the right choice under a busy tune.",
+    cells: len => [[0, len, "R"]] },
+  { id: "pulse", name: "Pulsing roots", desc: "The root on every beat, cut short so each one is heard. Steady, and good under held chords.",
+    cells: len => stepsOf(len, 1, b => [b, 0.5, "R"]) },
+  { id: "rootfifth", name: "Root and fifth", desc: "Root, then fifth, two beats each: the left hand of country, folk and most campfire songs.",
+    cells: len => stepsOf(len, 2, (b, i) => [b, 2, i % 2 ? "F" : "R"]) },
+  { id: "octave", name: "Octave bounce", desc: "Root and octave, turn about, in eighths. The house and disco line, and a strong piano left hand.",
+    cells: len => stepsOf(len, 0.5, (b, i) => [b, 0.5, i % 2 ? "O" : "R"]) },
+  { id: "rolling", name: "Rolling left hand", desc: "Root, fifth, octave, fifth in eighths: the flowing piano-ballad accompaniment.",
+    cells: len => stepsOf(len, 0.5, (b, i) => [b, 0.5, "RFOF"[i % 4]]) },
+  { id: "push", name: "3 + 3 + 2 push", desc: "Three uneven notes a bar, leaning over the beat. The pulse under a great deal of modern pop.",
+    cells: len => stepsOf(len, 4, b => [[b, 1.5, "R"], [b + 1.5, 1.5, "O"], [b + 3, 1, "F"]]).flat() },
+  { id: "arp", name: "Up the chord", desc: "Root, third, fifth, octave, one a beat. Spells the harmony out when the chords are sparse.",
+    cells: len => stepsOf(len, 1, (b, i) => [b, 1, "RTFO"[i % 4]]) },
+  { id: "walk", name: "Walking bass", desc: "A note on every beat, the last one a step away from the next chord's root, so each bar leads into the next.",
+    cells: len => stepsOf(len, 1, (b, i) => [b, 1, b > 0 && b + 1 >= len ? "W" : "RTFT"[i % 4]]) },
+];
+function suggestBassline(sc, id, from, count, semis, loop = []) {
+  const line = SCORE_BASSLINES.find(x => x.id === id) || SCORE_BASSLINES[0];
+  const cols = scoreCols(sc), map = scoreChordMap(sc, loop).flat();
+  const same = (a, b) => a && b && a.r === b.r && a.q === b.q;
+  const out = blankScoreBars(count, cols);
+  const end = Math.min(map.length, (from + count) * cols);
+  for (let i = from * cols; i < end;) {
+    // one chord, within one bar: the line starts again at every barline and every change
+    const ch = map[i], barEnd = (Math.floor(i / cols) + 1) * cols;
+    let j = i + 1; while (j < barEnd && j < end && same(map[j], ch)) j++;
+    if (!ch) { while (i < j) i++; continue; }
+    const iv = chordIvs(ch.q), at = { R: ch.r, T: ch.r + iv[1], F: ch.r + iv[2], O: ch.r + 12 };
+    const len = j - i;
+    let prev = null;
+    for (const [beat, dur, tok] of line.cells(len / sc.sub)) {
+      const c = Math.round(beat * sc.sub);
+      if (c >= len) continue;
+      let s = at[tok];
+      if (tok === "W") {
+        // step into the next root from whichever neighbouring scale note is nearer the line
+        const next = (map[j] || ch).r;
+        const steps = [];
+        for (let k = 0; k < SCORE_ROWS; k++) if (semis.includes(k % 12) && k !== prev
+          && (Math.abs(k - next) === 1 || Math.abs(k - next) === 2)) steps.push(k);
+        s = steps.sort((a, b) => Math.abs(a - prev) - Math.abs(b - prev))[0];
+        if (s == null) s = at.R;               // nothing beside it in the scale: come home instead
+      }
+      prev = s;
+      for (let k = 0; k < Math.max(1, Math.round(dur * sc.sub)) && c + k < len; k++) {
+        const col = i - from * cols + c + k;
+        out[Math.floor(col / cols)][col % cols] = [s];
+      }
+    }
+    i = j;
+  }
+  return out;
+}
+// put suggested bars into a part from bar `from` on; `gapsOnly` leaves bars that already have notes
+function writeScoreBars(sc, part, from, bars, gapsOnly = false) {
+  return { ...sc, [part]: { ...sc[part], bars: sc[part].bars.map((b, i) => {
+    const nb = bars[i - from];
+    return !nb || (gapsOnly && b.some(c => c.length)) ? b : nb;
+  }) } };
+}
+
 /* ---- per-bar view for the staff ----
    Each bar's treble events, bass events (single notes and chord stacks together) and the names of
    the chords sounding in it. A note held over a barline is shown in both bars, as the part it
@@ -334,4 +446,4 @@ function chordHits(sc, ch) {
   return out;
 }
 
-export { SCORE_BEATS, SCORE_CHORD_STYLES, SCORE_MAX_BARS, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, blankScoreBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, moveBar, newScore, packScore, parseChordTok, partBase, partMidi, partNotes, removeBars, scoreBars, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, setScoreMeter, unpackScore };
+export { SCORE_BASSLINES, SCORE_BEATS, SCORE_CHORD_STYLES, SCORE_MAX_BARS, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, blankScoreBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, packScore, parseChordTok, partBase, partMidi, partNotes, removeBars, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreWritten, setScoreMeter, suggestBassline, unpackScore, writeScoreBars };

@@ -8,7 +8,7 @@ import { midiBytes, parseMidiMelody } from "./midi.js";
 import { ALS_COLORS, alsBytes } from "./als.js";
 import { REC_SOURCES, hzToMidiF, recDetectPitch, recToEvents, recTrackNotes } from "./pitch.js";
 import { decodeSong, encodeSong, makeSong, songBeats, songMelos, songScore, unpackBeats } from "./song.js";
-import { SCORE_BEATS, SCORE_CHORD_STYLES, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, moveBar, newScore, parseChordTok, partMidi, partNotes, removeBars, scoreBars, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, setScoreMeter } from "./score.js";
+import { SCORE_BASSLINES, SCORE_BEATS, SCORE_CHORD_STYLES, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, parseChordTok, partMidi, partNotes, removeBars, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreWritten, setScoreMeter, suggestBassline, writeScoreBars } from "./score.js";
 import { LSEP, ARPS, ARP_BY_ID, ARP_RATES, GATES, GATE_BY_ID, MEL_GRIDS, gridSub, hash01, layerFx, LAYER_DEFAULT_INSTR, LAYER_DEFAULT_OCT, LAYER_DEFAULT_VOL, LAYER_INK, LAYER_NAMES, LAYER_OCT_MAX, LAYER_OCT_MIN, MAX_LAYERS, MELODY_PATTERNS, MOD_GROUPS, MODS, MOD_BY_KEY, LFO_RATES, ECHO_TIMES, euclidHit, modOf, modCount, NARRATIVES, RHYTHMS, ROLE_RHYTHM, blankBars, layerGain, rescaleBar, rhythmSpots, varyBars, varyPass, varyWithin, varyWithinPick, varyWhole, VARIATIONS, DECORATE_VARIATIONS, decorateSection, REARRANGE_VARIATIONS, shufflePitches, RESHAPE_TYPES, partMoveOf, DRUM_MOVES, fillHitAt } from "./melody.js";
 import { SYNC_LEVELS, bassRiffBars, hookPool, hookReport, mutateHook, riffShapeName, syncopateBars } from "./hook.js";
 import { makeZip, safeName } from "./zip.js";
@@ -784,7 +784,10 @@ export default function ProgressionWheel() {
   const [scoreStaff, setScoreStaff] = useState(true);
   const [scoreLoop, setScoreLoop] = useState(false);
   const [scorePos, setScorePos] = useState(-1);       // the playhead, in columns from the top
-  const scoreLoopRef = useRef(false); scoreLoopRef.current = scoreLoop;
+  const [scoreLoopTo, setScoreLoopTo] = useState(0);   // the last bar the loop plays; 0 = the last one written
+  const scoreLoopRef = useRef({ on: false, to: 0 }); scoreLoopRef.current = { on: scoreLoop, to: scoreLoopTo };
+  const [scoreSug, setScoreSug] = useState({ open: "", mel: MELODY_PATTERNS[0].id, rhythm: "straight", start: 0,
+    bass: SCORE_BASSLINES[0].id, where: "view" });      // the suggestion panel: which part's is open, and its picks
   const [openSecs, setOpenSecs] = useState({});             // which section melody grids are open
   const [melTab, setMelTab] = useState({});                 // per-section: "write" | "suggest"
   // whether the ✦ Variation panel (Vary/Decorate/Rearrange/Shuffle/Reshape/Syncopate) is open,
@@ -3428,6 +3431,83 @@ export default function ProgressionWheel() {
     </optgroup>
   </>);
 
+  /* ---- the Score tab: suggested lines ----
+     The melody patterns are the Suggest tab's own, run over the score's chords and laid out across
+     its two octaves; the basslines are the score's, because a written left hand has to follow a
+     chord that changes mid-bar. Both write only over the bars asked for, as one step to undo. */
+  const scoreSugWrite = part => {
+    const { where } = scoreSug;
+    const from = where === "sel" && scoreSel != null ? scoreSel : where === "view" ? scoreView.from : 0;
+    const count = where === "sel" && scoreSel != null ? 1 : where === "view" ? Math.min(scoreView.len, scoreN - from) : scoreN;
+    const loop = chords.map(c => ({ r: ((c.root - tonic) % 12 + 12) % 12, q: c.quality }));
+    let bars;
+    if (part === "bass") bars = suggestBassline(score, scoreSug.bass, from, count, scaleSemis, loop);
+    else {
+      const pat = MELODY_PATTERNS.find(p => p.id === scoreSug.mel) || MELODY_PATTERNS[0];
+      const spots = rhythmSpots(scoreSug.rhythm, scoreC, score.sub, score.beats);
+      const heard = scoreChordMap(score, loop).slice(from, from + count).map(bar => bar.find(Boolean));
+      bars = melodyToScore(pat.gen({ nBars: count, B: scoreC, sub: score.sub, start: scoreSug.start % scaleSemis.length,
+        cols: spots.map(x => x.c), lens: spots.map(x => x.len),
+        chordDegs: heard.map(ch => { const i = ch ? scaleSemis.indexOf(ch.r) : -1; return i >= 0 ? i : null; }) }), scaleSemis);
+    }
+    setScore(sc => writeScoreBars(sc, part, from, bars, where === "gaps"));
+  };
+  const scoreSugPanel = part => {
+    if (scoreSug.open !== part) return null;
+    const set = patch => setScoreSug(v => ({ ...v, ...patch }));
+    const bass = part === "bass";
+    // counter-melodies need a second treble part to answer, and the bass patterns have their own panel
+    const pats = MELODY_PATTERNS.filter(p => !p.needs && !p.id.startsWith("bass"));
+    const cur = bass ? SCORE_BASSLINES.find(x => x.id === scoreSug.bass) : pats.find(p => p.id === scoreSug.mel);
+    const where = scoreSug.where === "sel" && scoreSel == null ? "view" : scoreSug.where;
+    const last = Math.min(scoreN, scoreView.from + scoreView.len);
+    return (
+      <div className="sugmel">
+        <div className="selrow" style={{ flexWrap: "wrap", gap: 8 }}>
+          <div className="selwrap" style={{ minWidth: 170 }}>
+            <span className="keytag">{bass ? "Bassline" : "Melody pattern"}</span>
+            {bass
+              ? <select value={scoreSug.bass} onChange={e => set({ bass: e.target.value })}>
+                  {SCORE_BASSLINES.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+              : <select value={scoreSug.mel} onChange={e => set({ mel: e.target.value })}>
+                  {pats.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}
+          </div>
+          {!bass && <div className="selwrap" style={{ minWidth: 130 }}>
+            <span className="keytag">Rhythm</span>
+            <select value={scoreSug.rhythm} onChange={e => set({ rhythm: e.target.value })}>
+              {RHYTHMS.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
+          </div>}
+          {!bass && <div className="selwrap" style={{ minWidth: 110 }}>
+            <span className="keytag">Start note</span>
+            <select value={scoreSug.start} onChange={e => set({ start: +e.target.value })}>
+              {scaleSemis.map((s, i) => <option key={i} value={i}>{spell((tonic + s) % 12, tonic, effMode)} · degree {i + 1}</option>)}</select>
+          </div>}
+          <div className="selwrap" style={{ minWidth: 150 }}>
+            <span className="keytag">Write to</span>
+            <select value={where} onChange={e => set({ where: e.target.value })}>
+              <option value="view">Bars {scoreView.from + 1}–{last} (on screen)</option>
+              {scoreSel != null && <option value="sel">Bar {scoreSel + 1} (selected)</option>}
+              <option value="gaps">Empty bars only</option>
+              <option value="all">The whole score</option>
+            </select>
+          </div>
+        </div>
+        <p className="arrnote" style={{ marginTop: 7 }}>{cur && cur.desc}</p>
+        <p className="arrnote" style={{ marginTop: 3 }}>Follows the chord lane; bars with no chord follow your progression.
+          {where === "gaps" ? "" : " Replaces what is in those bars; ↶ brings it back."}</p>
+        <div className="row" style={{ gap: 6, marginTop: 8 }}>
+          <button className="btn" onClick={() => scoreSugWrite(part)}>Write to grid</button>
+          <button className="mini" onClick={() => set({ open: "" })}>Close</button>
+        </div>
+      </div>
+    );
+  };
+  const scoreSugBtn = (part, label) => (
+    <button className={"mini" + (scoreSug.open === part ? " on" : "")}
+      onClick={() => setScoreSug(v => ({ ...v, open: v.open === part ? "" : part }))}
+      title="Have a line written for you over the chords, in the key — then change whatever you like">{label}</button>
+  );
+
   /* ---- the Score tab's page ---- */
   const scorePanel = () => {
     const from = Math.min(scoreView.from, Math.max(0, scoreN - 1));
@@ -3556,7 +3636,14 @@ export default function ProgressionWheel() {
             {sel != null && !playing && <button className="btn" onClick={() => startScore(sel)}
               title={`Play from bar ${sel + 1}`}>▶ From bar {sel + 1}</button>}
             <button className={"mini" + (scoreLoop ? " on" : "")} onClick={() => setScoreLoop(v => !v)}
-              title="Go back round to where playback started when it reaches the end">🔁 Loop</button>
+              title="Go back round to where playback started, from the last bar with anything written in it or the bar you pick">🔁 Loop</button>
+            {scoreLoop && <label className="secopt" style={{ flex: "0 0 auto" }} title="The last bar the loop plays before going back round">
+              <span className="optlbl">to</span>
+              <select value={scoreLoopTo > scoreN ? 0 : scoreLoopTo} onChange={e => setScoreLoopTo(+e.target.value)}>
+                <option value={0}>last written (bar {scoreWritten(score)})</option>
+                {Array.from({ length: scoreN }, (_, i) => <option key={i} value={i + 1}>bar {i + 1}</option>)}
+              </select>
+            </label>}
             <button className="mini" onClick={exportScoreMidi}
               title="Download the score as a MIDI file — melody, bass and chords on their own tracks">⬇ MIDI</button>
           </div>
@@ -3626,9 +3713,11 @@ export default function ProgressionWheel() {
 
         <div className="row gridhdr" style={{ marginTop: 12 }}>
           <span className="gridname">𝄞 <b>Treble</b> — the melody</span>
+          {scoreSugBtn("treble", "✨ Suggest melody")}
           {voiceSel("treble")}{octCtl("treble")}{mixCtl("treble")}
           <button className="mini" onClick={() => scoreClearLane("treble")} title="Clear every note of the melody">⌫ Clear part</button>
         </div>
+        {scoreSugPanel("treble")}
         {partGrid("treble")}
 
         <div className="row gridhdr" style={{ marginTop: 14 }}>
@@ -3662,9 +3751,11 @@ export default function ProgressionWheel() {
         {chordLane}
         <div className="row gridhdr">
           <span className="optlbl">bassline:</span>
+          {scoreSugBtn("bass", "✨ Suggest bassline")}
           {voiceSel("bass")}{octCtl("bass")}{mixCtl("bass")}
           <button className="mini" onClick={() => scoreClearLane("bass")} title="Clear every bass note (the chord lane is kept)">⌫ Clear part</button>
         </div>
+        {scoreSugPanel("bass")}
         {partGrid("bass")}
 
         {scoreStaff && <div className="scorewrap" style={{ marginTop: 12 }}>
@@ -5755,23 +5846,25 @@ export default function ProgressionWheel() {
     const outs = { treble: bus(sc.treble.vol), bass: bus(sc.bass.vol), chords: bus(sc.chords.vol) };
     const sampler = makeSampler(ctx);
     const real = realRef.current;
-    const cols = scoreCols(sc), total = scoreBars(sc) * cols;
-    // every event, filed under the column it starts on
-    const at = Array.from({ length: total }, () => []);
-    const fileEvents = (sc, tonic) => {
-      at.forEach(evs => { evs.length = 0; });
-      for (const part of SCORE_PARTS) if (!sc[part].mute)
-        for (const nt of partNotes(sc[part].bars))
-          at[nt.col].push({ lane: part, mids: [partMidi(sc, part, tonic, nt.semi)], dur: nt.dur });
-      if (!sc.chords.mute) for (const ch of chordSpans(sc.chords.bars)) {
-        const v = chordVoicing(ch.r, ch.q, tonic);
-        for (const h of chordHits(sc, ch)) if (h.col < total)
+    /* The score as it is now, every event filed under the column it starts on. Rebuilt whenever the
+       score or the key changes, so what you hear is always what is written: an edit ahead of the
+       playhead sounds when it is reached, one behind it the next time round. */
+    const plan = (doc, key) => {
+      const cols = scoreCols(doc), total = scoreBars(doc) * cols;
+      const at = Array.from({ length: total }, () => []);
+      for (const part of SCORE_PARTS) if (!doc[part].mute)
+        for (const nt of partNotes(doc[part].bars))
+          at[nt.col].push({ lane: part, mids: [partMidi(doc, part, key, nt.semi)], dur: nt.dur });
+      if (!doc.chords.mute) for (const ch of chordSpans(doc.chords.bars)) {
+        const v = chordVoicing(ch.r, ch.q, key);
+        for (const h of chordHits(doc, ch)) if (h.col < total)
           at[h.col].push({ lane: "chords", mids: h.arp == null ? v : [v[h.arp]], dur: h.dur, roll: h.arp == null ? 0.012 : 0 });
       }
+      return { doc, cols, total, at, written: scoreWritten(doc) };
     };
-    fileEvents(sc, tonic);
+    let now = plan(sc, tonic);
     const play = (lane, t, midi, dur) => {
-      const instr = sc[lane].instr, dest = outs[lane];
+      const instr = now.doc[lane].instr, dest = outs[lane];
       const g = lane === "chords" ? 0.32 : 0.55;
       if (real && isGM(instr) && sampler.ready(instr) && sampler.play(instr, t, midi, g, dur, dest)) return;
       const kind = isGM(instr) ? (FAM_LEAD[gmFam(instr)] || "ep") : instr;
@@ -5779,25 +5872,47 @@ export default function ProgressionWheel() {
       const lift = SCORE_SYNTH_LIFT[kind] || (lane === "bass" ? 2.2 : lane === "chords" ? 0.7 : 1);
       leadNote(ctx, t, midi, dur, kind, false, dest, { lvl: lift });
     };
-    const startCol = Math.max(0, Math.min(total - 1, fromBar * cols));
-    let col = startCol, next = 0;
+    let col = Math.min(scoreBars(sc) - 1, Math.max(0, fromBar)) * now.cols, next = 0, entering = true;
     const m = { ctx, timer: null, score: true };
-    // a new key or mode while it plays is heard from the next column, as long as the bars still match
-    m.rekey = (now, ton) => { if (scoreBars(now) * scoreCols(now) === total && now.sub === sc.sub) fileEvents(now, ton); };
+    m.update = (doc, key) => {
+      const was = now;
+      now = plan(doc, key);
+      // a new meter or grid keeps the playhead in the same bar, at the same beat
+      if (now.cols !== was.cols || doc.sub !== was.doc.sub)
+        col = Math.floor(col / was.cols) * now.cols + Math.min(now.cols - 1, Math.round((col % was.cols) * doc.sub / was.doc.sub));
+      for (const lane of [...SCORE_PARTS, "chords"]) {
+        if (doc[lane].vol !== was.doc[lane].vol) outs[lane].gain.setTargetAtTime(doc[lane].vol, ctx.currentTime, 0.02);
+        if (real && doc[lane].instr !== was.doc[lane].instr && isGM(doc[lane].instr)) sampler.load(doc[lane].instr);
+      }
+    };
     const tick = () => {
       if (metroRef.current !== m) return;
       if (m.ctx.state === "suspended") m.ctx.resume();
-      const colDur = 60 / (bpmRef.current || 120) / sc.sub;
       while (next < ctx.currentTime + 0.12) {
-        if (col >= total) {
-          if (!scoreLoopRef.current) {               // the end: let the room ring, then stop
+        const colDur = 60 / (bpmRef.current || 120) / now.doc.sub;
+        const loop = scoreLoopRef.current;
+        let startCol = fromBar * now.cols;
+        if (startCol >= now.total) startCol = 0;
+        // where the loop turns back: the bar picked, else the last one written — if that is past the start
+        let end = now.total;
+        if (loop.on) {
+          const to = [loop.to, now.written].map(k => Math.min(k * now.cols, now.total)).find(c => c > startCol);
+          if (to) end = to;
+        }
+        if (col >= end) {
+          if (!loop.on) {                            // the end: let the room ring, then stop
             clearInterval(m.timer); m.timer = null;
             setTimeout(() => { if (metroRef.current === m) stopMetro(); }, Math.max(0, next - ctx.currentTime) * 1000 + 1800);
             return;
           }
-          col = startCol;
+          col = startCol; entering = true;
         }
-        for (const e of at[col]) e.mids.forEach((md, j) => play(e.lane, next + j * (e.roll || 0), md, e.dur * colDur * 0.97));
+        const hit = (e, dur) => e.mids.forEach((md, j) =>
+          play(e.lane, next + j * (e.roll || 0), md, Math.min(dur, end - col) * colDur * 0.97));
+        // coming in part-way through a held note or chord picks it up for what is left of it
+        if (entering) for (let c = 0; c < col; c++) for (const e of now.at[c]) if (c + e.dur > col) hit(e, c + e.dur - col);
+        entering = false;
+        for (const e of now.at[col]) hit(e, e.dur);
         const c = col;
         setTimeout(() => { if (metroRef.current === m) setScorePos(c); }, Math.max(0, next - ctx.currentTime) * 1000);
         col++; next += colDur;
@@ -5816,8 +5931,8 @@ export default function ProgressionWheel() {
   };
   useEffect(() => {
     const m = metroRef.current;
-    if (m && m.rekey) m.rekey(score, tonic);
-  }, [tonic, effMode]);   // eslint-disable-line react-hooks/exhaustive-deps
+    if (m && m.update) m.update(score, tonic);
+  }, [tonic, score]);   // eslint-disable-line react-hooks/exhaustive-deps
   /* The Session view's own transport. It shares the arrangement's metronome/audio-graph plumbing
      (there is only ever one AudioContext playing) but none of its bar pointer: startMetro(0)'s
      own stopMetro() clears sessionModeRef first, so it is set *after* — every track then resolves
