@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- **Whole songs on the Score tab.** A **song structure** menu makes the bars for a full song and puts each
+  section on its own tab: Intro, Verse 1, Chorus 1 and so on. Sections of one kind share their music, so an
+  edit to one chorus is an edit to all of them, until you make one different. Sections can be resized,
+  moved, added and removed; the loop can go round the open one; nothing already written is lost when a
+  structure is chosen or changed.
+- **The Score tab no longer turns the page under you.** Playback turns the page only until you go to
+  another one yourself, so you can write one section while another plays.
 - **Undo no longer loses the edit made straight after an undo.** The first change after pressing ↶ was not
   recorded, so it could not itself be undone. Anywhere in the app, not only on the Score tab.
 - **Every melody tool, on the Score tab too.** The treble and bass parts now carry the same toolbar as a

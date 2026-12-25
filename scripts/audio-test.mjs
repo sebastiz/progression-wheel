@@ -4521,6 +4521,53 @@ console.log(`drum patterns: ${drum16} at sixteenths`);
     if (JSON.stringify(full) !== was) problems.push("score: scoreInMode mutated the score it was handed");
     if (S.packScore(S.scoreInMode(S.newScore(), "dorian")) !== null) problems.push("score: a mode alone should not make an untouched score cost anything");
   }
+  /* song form: every structure makes the bars it says, linked sections stay identical whatever is done to
+     one of them, and no written note is lost by choosing or changing a structure */
+  {
+    const J = JSON.stringify, slice = (w, s) => J(["treble", "bass", "chords"].map(l => w[l].bars.slice(s.from, s.to)));
+    const edit = (w, bar, semi) => S.syncForm(w, { ...w, treble: { ...w.treble, bars: w.treble.bars.map((b, i) => i === bar ? b.map((c, j) => j ? c : [...c, semi]) : b) } });
+    const tidy = (w, what) => {
+      const sp = S.formSpans(w);
+      if (sp.length && sp[sp.length - 1].to !== S.scoreBars(w)) problems.push(`score form: ${what} — the form and the bars disagree`);
+      for (const a of sp) for (const b of sp) if (a.t === b.t && a.linked && b.linked && slice(w, a) !== slice(w, b)) problems.push(`score form: ${what} — ${a.name} and ${b.name} came apart`);
+      if (J(S.unpackScore(S.packScore(w))) !== J(w)) problems.push(`score form: ${what} — does not survive a save`);
+    };
+    const marks = w => new Set(w.treble.bars.flat().flat());
+    for (const f of S.SCORE_FORMS) {
+      const form = S.formOf(f.seq), blank = S.applyForm(S.newScore(), form);
+      if (S.scoreBars(blank) !== form.reduce((a, s) => a + s.n, 0)) problems.push(`score form: ${f.id} made the wrong number of bars`);
+      tidy(blank, f.id);
+      // a different note at the head of each kind of section
+      let w = blank; const kinds = [...new Set(form.map(s => s.t))];
+      kinds.forEach((t, k) => { const all = S.formSpans(w).filter(s => s.t === t); w = edit(w, all[all.length - 1].from, k); });
+      tidy(w, f.id + " edited");
+      for (const g of S.SCORE_FORMS) {
+        const x = S.applyForm(w, S.formOf(g.seq)); tidy(x, f.id + " → " + g.id);
+        if (kinds.some((_, k) => !marks(x).has(k))) problems.push(`score form: ${f.id} → ${g.id} lost a written section`);
+      }
+      const at = S.formSpans(w).findIndex(s => s.linked);
+      if (at >= 0) {
+        tidy(S.resizeSection(w, at, 12), "longer"); tidy(S.resizeSection(w, at, 2), "shorter");
+        tidy(S.sectionOp(w, at, one => S.duplicateBars(one, 0, 1)), "bar op");
+        const own = edit(S.ownSection(w, at, true), S.formSpans(w)[at].from, 20); tidy(own, "own");
+        if (own.treble.bars.filter(b => b[0].includes(20)).length !== 1) problems.push("score form: a freed section still leads the others");
+        if (J(S.ownSection(own, at, false)) !== J(w)) problems.push("score form: matching the others again should restore them");
+        tidy(S.removeSection(w, at), "remove"); tidy(S.moveSection(w, at, 1), "move"); tidy(S.addSection(w, 0, "C"), "add");
+      }
+      if (S.dropForm(w).form || S.scoreBars(S.dropForm(w)) !== S.scoreBars(w)) problems.push("score form: dropping it should keep the bars");
+    }
+    // what was written before there was a structure: a phrase goes to the verse, a long piece along the song
+    const vc = S.formOf("I4 V8 C8 V8 C8 O4");
+    const small = S.newScore(); small.treble.bars[3][0].push(9);
+    const p = S.applyForm(small, vc);
+    if (!p.treble.bars[7][0].includes(9) || !p.treble.bars[23][0].includes(9)) problems.push("score form: a phrase should land in every verse");
+    const long = S.newScore(4, 2, 50); long.treble.bars.forEach((b, i) => b[0].push(i % 25));
+    const q = S.applyForm(long, vc); tidy(q, "long piece");
+    if (J(q.treble.bars) !== J(long.treble.bars)) problems.push("score form: a long piece should run along the song unchanged");
+    if (S.packScore(S.newScore()) !== null || S.packScore(blank4(S)) === null) problems.push("score form: packing an untouched score");
+    console.log(`score: ${S.SCORE_FORMS.length} song structures, linked sections in step, nothing lost`);
+    function blank4(S) { return S.applyForm(S.newScore(), [{ t: "V", n: 8 }]); }
+  }
   // a held note is one note; a chord rings until the next token, across barlines
   const notes = S.partNotes(sc.treble.bars);
   if (notes.length !== 1 || notes[0].dur !== 2) problems.push("score: adjacent cells of one pitch should read as one held note");

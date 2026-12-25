@@ -162,14 +162,26 @@ on the bass clef.
 - **Bars.** **＋ 1 / ＋ 4 / ＋ 8** add bars at the end (they start silent). Tap a bar number above the
   grids to select it: insert a bar before or after it, **⧉ Duplicate** it (or **⧉ last 4** — the four
   bars ending at it, for a repeated phrase), clear it, move it with **◀ ▶**, or delete it. The grids
-  show 4, 8 or 16 bars at a time; **◀ ▶** pages through, and playback turns the page for you.
+  show 4, 8 or 16 bars at a time; **◀ ▶** pages through, and playback turns the page for you until you turn
+  to another yourself.
+- **Song structure.** The **song structure** menu lays the score out as a whole song — verse and chorus,
+  with a bridge, with a pre-chorus, a ballad, AABA, a 12-bar blues, a rondo, or the structure picked in
+  Song & melody — and makes the bars for it. Each section gets its own tab, and the grids, tools, staff
+  and page buttons work on the one that is open; **Whole song** shows them all. Sections of one kind
+  share their music: write one chorus and every chorus has it. **✱ Make this one different** frees one of
+  them, **🔗 Match the others** puts it back. Set a section's length, move it, add one or remove it.
+  What you had already written goes into the first verse (or along the song, if it is longer than a
+  verse), and changing structure keeps everything: a written section with no place in the new one is put
+  at the end.
 - **Time and grid.** The score has its own time signature (2/4 to 6/4) and an eighth or sixteenth
   grid. Changing either keeps every note on its beat.
 - **Sound.** Each part has its own instrument, octave (**8vb / 8va**), level and mute. A muted part
   stays written and drops out of the sound, the staff and the MIDI file.
 - **Playing.** **▶ From the top**, or select a bar and **▶ From bar N**; the transport's Play and the
   space bar do the same on this tab, at the song's tempo. **🔁 Loop** goes back round to where it
-  started after the last bar with anything written in it, or after the bar you pick. Anything you
+  started after the last bar with anything written in it, or after the bar you pick. With
+  a song structure, **▶ Verse 1** plays from the open section and the loop can go round just that one: open
+  another tab and it moves there when it next comes round. Anything you
   change while it plays is heard as soon as the playhead reaches it.
 - **The staff.** **𝄞 Staff** draws the score underneath as you write — the melody on the treble
   staff, the bassline and the chords (in gold) on the bass staff, chord symbols and bar numbers above.
