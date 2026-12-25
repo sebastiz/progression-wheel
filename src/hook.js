@@ -17,7 +17,7 @@
 import { barNotes, chordSnap, clampDeg, hash01, motifRuns, unitSpans, varyPass, varyWithin } from "./melody.js";
 
 // bars as one comparable string — enough to tell two variants apart
-const hookKey = bars => bars.map(b => b.map(c => (c && c.length ? c[0] : ".")).join("")).join("|");
+const hookKey = bars => bars.map(b => b.map(c => (c && c.length ? c[0] : ".")).join(",")).join("|");
 const dup = bars => bars.map(bar => bar.map(col => [...(col || [])]));
 
 /* The phrase as one flat list of onsets — {c absolute column, len, d degree} — which is what every
@@ -260,15 +260,15 @@ const HOOK_CHECKS = [
       if (!ns.length) return null;
       const last = ns[ns.length - 1];
       const cd = u.chordDegs ? u.chordDegs[Math.min(last.bar, u.chordDegs.length - 1)] : null;
-      const home = cd == null ? [0, 2, 4] : [cd, cd + 2, cd + 4].map(x => ((x % u.nd) + u.nd) % u.nd);
-      if (home.includes(last.d)) return { score: 1, detail: "the last note lands on the harmony" };
+      const home = cd == null ? [0, 2, 4] : [cd, cd + 2, cd + 4].map(x => ((x % 7) + 7) % 7);
+      if (home.includes(last.d % 7)) return { score: 1, detail: "the last note lands on the harmony" };
       return { score: 0.4, detail: "the last note hangs off the chord — an ending that doesn't end",
         fixLabel: "land the last note",
         fix(bars) {
           const out = dup(bars);
           const ns = flatNotes(out), last = ns[ns.length - 1];
           const cd = u.chordDegs ? u.chordDegs[Math.min(last.bar, u.chordDegs.length - 1)] : null;
-          const d = cd == null ? (last.d >= 4 ? 4 : 0) : chordSnap(last.d, cd, u.nd);
+          const d = cd == null ? (last.d % 7 >= 4 ? 4 : 0) + 7 * Math.floor(last.d / 7) : chordSnap(last.d, cd, u.nd);
           const bar = out[last.bar], c0 = last.c - last.bar * bar.length;
           for (let k = 0; k < last.len && c0 + k < bar.length; k++) bar[c0 + k] = [d];
           return out;

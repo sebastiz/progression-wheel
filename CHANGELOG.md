@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased
+- **Undo no longer loses the edit made straight after an undo.** The first change after pressing ↶ was not
+  recorded, so it could not itself be undone. Anywhere in the app, not only on the Score tab.
+- **Every melody tool, on the Score tab too.** The treble and bass parts now carry the same toolbar as a
+  section's melody — Draw and Move with all the selection tools, the seven Variation tools, 🩺 Check and
+  ⚔ Duel — acting on the bars on screen, the selected bar or the whole score. It is the same toolbar,
+  not a copy, so a tool added to one is on both. The tools now understand a two-octave grid: an answer
+  comes home to the nearest tonic, and a landing note to the nearest chord tone, in any octave.
 - **The Score tab's notes follow the key.** The key and mode menus are now on the Score tab too, with
   the scale's notes spelled out beside them, so you can see what you are choosing from. Changing mode
   used to swap the empty rows but leave every written note, and its row, in the old scale; notes now

@@ -8,8 +8,8 @@ import { midiBytes, parseMidiMelody } from "./midi.js";
 import { ALS_COLORS, alsBytes } from "./als.js";
 import { REC_SOURCES, hzToMidiF, recDetectPitch, recToEvents, recTrackNotes } from "./pitch.js";
 import { decodeSong, encodeSong, makeSong, songBeats, songMelos, songScore, unpackBeats } from "./song.js";
-import { SCORE_BASSLINES, SCORE_BEATS, SCORE_CHORD_STYLES, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, parseChordTok, partMidi, partNotes, removeBars, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreWritten, setScoreMeter, suggestBassline, writeScoreBars } from "./score.js";
-import { LSEP, ARPS, ARP_BY_ID, ARP_RATES, GATES, GATE_BY_ID, MEL_GRIDS, gridSub, hash01, layerFx, LAYER_DEFAULT_INSTR, LAYER_DEFAULT_OCT, LAYER_DEFAULT_VOL, LAYER_INK, LAYER_NAMES, LAYER_OCT_MAX, LAYER_OCT_MIN, MAX_LAYERS, MELODY_PATTERNS, MOD_GROUPS, MODS, MOD_BY_KEY, LFO_RATES, ECHO_TIMES, euclidHit, modOf, modCount, NARRATIVES, RHYTHMS, ROLE_RHYTHM, blankBars, layerGain, rescaleBar, rhythmSpots, varyBars, varyPass, varyWithin, varyWithinPick, varyWhole, VARIATIONS, DECORATE_VARIATIONS, decorateSection, REARRANGE_VARIATIONS, shufflePitches, RESHAPE_TYPES, partMoveOf, DRUM_MOVES, fillHitAt } from "./melody.js";
+import { SCORE_BASSLINES, SCORE_BEATS, SCORE_STEPS, SCORE_CHORD_STYLES, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, parseChordTok, partMidi, partNotes, removeBars, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreSteps, scoreWritten, setScoreMeter, stepsToScore, suggestBassline, writeScoreBars } from "./score.js";
+import { LSEP, tonicNear, ARPS, ARP_BY_ID, ARP_RATES, GATES, GATE_BY_ID, MEL_GRIDS, gridSub, hash01, layerFx, LAYER_DEFAULT_INSTR, LAYER_DEFAULT_OCT, LAYER_DEFAULT_VOL, LAYER_INK, LAYER_NAMES, LAYER_OCT_MAX, LAYER_OCT_MIN, MAX_LAYERS, MELODY_PATTERNS, MOD_GROUPS, MODS, MOD_BY_KEY, LFO_RATES, ECHO_TIMES, euclidHit, modOf, modCount, NARRATIVES, RHYTHMS, ROLE_RHYTHM, blankBars, layerGain, rescaleBar, rhythmSpots, varyBars, varyPass, varyWithin, varyWithinPick, varyWhole, VARIATIONS, DECORATE_VARIATIONS, decorateSection, REARRANGE_VARIATIONS, shufflePitches, RESHAPE_TYPES, partMoveOf, DRUM_MOVES, fillHitAt } from "./melody.js";
 import { SYNC_LEVELS, bassRiffBars, hookPool, hookReport, mutateHook, riffShapeName, syncopateBars } from "./hook.js";
 import { makeZip, safeName } from "./zip.js";
 import { buildExportState } from "./export-state.js";
@@ -786,8 +786,8 @@ export default function ProgressionWheel() {
   const [scorePos, setScorePos] = useState(-1);       // the playhead, in columns from the top
   const [scoreLoopTo, setScoreLoopTo] = useState(0);   // the last bar the loop plays; 0 = the last one written
   const scoreLoopRef = useRef({ on: false, to: 0 }); scoreLoopRef.current = { on: scoreLoop, to: scoreLoopTo };
-  const [scoreSug, setScoreSug] = useState({ open: "", mel: MELODY_PATTERNS[0].id, rhythm: "straight", start: 0,
-    bass: SCORE_BASSLINES[0].id, where: "view" });      // the suggestion panel: which part's is open, and its picks
+  const [scoreSug, setScoreSug] = useState({ mel: MELODY_PATTERNS[0].id, rhythm: "straight", start: 0,
+    bass: SCORE_BASSLINES[0].id, where: "view" });      // the suggestion panels' picks, and which bars the melody tools act on
   const [openSecs, setOpenSecs] = useState({});             // which section melody grids are open
   const [melTab, setMelTab] = useState({});                 // per-section: "write" | "suggest"
   // whether the ✦ Variation panel (Vary/Decorate/Rearrange/Shuffle/Reshape/Syncopate) is open,
@@ -2270,7 +2270,34 @@ export default function ProgressionWheel() {
     oct: ly.oct || 0, vol: ly.vol == null ? 1 : ly.vol, mute: !!ly.mute, solo: !!ly.solo,
     send: ly.send || 0, ...layerFx(ly) });
   // replace one part's bars (the shape almost every melody edit takes)
+  /* What the melody tools edit: a section of the arrangement, or a run of bars on the Score tab. A
+     score key is "@part:from:count:columns:sub", and the tools see those bars in scale steps over the
+     score's two octaves — so every tool written for a section's grid works on the score unchanged,
+     and stays inside whatever key and mode are chosen. */
+  const scoreAt = key => {
+    if (!key || key[0] !== "@") return null;
+    const [part, from, count, cols, sub] = key.slice(1).split(":");
+    return { part, from: +from, count: +count, cols: +cols, sub: +sub };
+  };
+  const secAt = key => {
+    const at = scoreAt(key);
+    if (!at) return secMelos[key];
+    return { ids: [], layers: SCORE_PARTS.map(p => {
+      const bars = scoreSteps(score[p].bars.slice(at.from, at.from + at.count), scaleSemis);
+      return { bars, flat: bars.flat(), instr: null };
+    }) };
+  };
+  const gridOf = key => {
+    const at = scoreAt(key);
+    return at ? { B: at.cols, sub: at.sub, nd: SCORE_STEPS } : { B: meloBeats, sub: meloSub, nd: scaleSemis.length };
+  };
   const putLayer = (key, L, bars) => {
+    const at = scoreAt(key);
+    if (at) {
+      setScore(sc => writeScoreBars(sc, SCORE_PARTS[L], at.from,
+        stepsToScore(bars, scaleSemis, sc[SCORE_PARTS[L]].bars.slice(at.from, at.from + at.count))));
+      return;
+    }
     const sec = secMelos[key]; if (!sec) return;
     putSec(key, { layers: sec.layers.map((ly, i) => i === L ? { ...cloneLayer(ly), bars } : cloneLayer(ly)) });
   };
@@ -2963,9 +2990,9 @@ export default function ProgressionWheel() {
   const setSelFrom = (key, layer, list) => setMelSel({ key, layer, notes: Object.fromEntries(list.map(n => [nKey(n.c, n.deg), true])) });
   // shift the whole selection by dc columns / dd scale-degrees, clamped so it stays on the grid
   const doMelMove = (key, layer, base, dc, dd) => {
-    const sec = secMelos[key]; if (!sec) return;
+    const sec = secAt(key); if (!sec) return;
     const srcBars = barsOf(sec, layer); if (!srcBars) return;
-    const cols = flatOf(sec, layer).length, maxDeg = scaleSemis.length - 1;
+    const cols = flatOf(sec, layer).length, maxDeg = gridOf(key).nd - 1;
     const notes = Object.keys(base).map(k => { const [c, deg] = k.split(":").map(Number); return { c, deg }; });
     if (!notes.length) return;
     const cs = notes.map(n => n.c), ds = notes.map(n => n.deg);
@@ -2973,7 +3000,7 @@ export default function ProgressionWheel() {
     dd = Math.max(-Math.min(...ds), Math.min(dd, maxDeg - Math.max(...ds)));
     if (!dc && !dd) { setSelFrom(key, layer, notes); return; }
     const bars = dupBars(srcBars);
-    const colOf = c => bars[Math.floor(c / meloBeats)][c % meloBeats];
+    const colOf = c => bars[Math.floor(c / gridOf(key).B)][c % gridOf(key).B];
     notes.forEach(n => { const cell = colOf(n.c); const at = cell.indexOf(n.deg); if (at >= 0) cell.splice(at, 1); });
     notes.forEach(n => { const cell = colOf(n.c + dc), nd = n.deg + dd; if (!cell.includes(nd)) cell.push(nd); });
     putLayer(key, layer, bars);
@@ -2981,25 +3008,25 @@ export default function ProgressionWheel() {
   };
   const nudgeMel = (dc, dd) => { if (melSel.key && Object.keys(melSel.notes).length) doMelMove(melSel.key, melSel.layer, melSel.notes, dc, dd); };
   const deleteMelSel = () => {
-    const key = melSel.key, layer = melSel.layer, sec = secMelos[key];
+    const key = melSel.key, layer = melSel.layer, sec = secAt(key);
     const notes = selNotesList();
     if (!sec || !notes.length) return;
     const bars = dupBars(barsOf(sec, layer)); if (!bars) return;
-    notes.forEach(n => { const cell = bars[Math.floor(n.c / meloBeats)][n.c % meloBeats]; const at = cell.indexOf(n.deg); if (at >= 0) cell.splice(at, 1); });
+    notes.forEach(n => { const cell = bars[Math.floor(n.c / gridOf(key).B)][n.c % gridOf(key).B]; const at = cell.indexOf(n.deg); if (at >= 0) cell.splice(at, 1); });
     putLayer(key, layer, bars);
     setMelSel({ key:"", layer:0, notes:{} });
   };
   // time-scale the selection about its first note: factor 0.5 = double-time (pack into half the
   // space, plays twice as fast), factor 2 = half-time (stretch over twice the space)
   const timeMel = factor => {
-    const key = melSel.key, layer = melSel.layer, sec = secMelos[key];
+    const key = melSel.key, layer = melSel.layer, sec = secAt(key);
     const notes = selNotesList();
     if (!sec || !notes.length) return;
     const srcBars = barsOf(sec, layer); if (!srcBars) return;
     const cols = flatOf(sec, layer).length;
     const minC = Math.min(...notes.map(n => n.c));
     const bars = dupBars(srcBars);
-    const colOf = c => bars[Math.floor(c / meloBeats)][c % meloBeats];
+    const colOf = c => bars[Math.floor(c / gridOf(key).B)][c % gridOf(key).B];
     notes.forEach(n => { const cell = colOf(n.c); const at = cell.indexOf(n.deg); if (at >= 0) cell.splice(at, 1); });
     const placed = [];
     notes.forEach(n => {
@@ -3013,15 +3040,15 @@ export default function ProgressionWheel() {
   // ---- melodic development on the selection (motif → melody) ----
   // in-place transform: map each selected note to a new {c,deg}; originals are cleared first
   const transformMel = mapNote => {
-    const key = melSel.key, layer = melSel.layer, sec = secMelos[key];
+    const key = melSel.key, layer = melSel.layer, sec = secAt(key);
     const notes = selNotesList();
     if (!sec || notes.length < 1) return;
     const srcBars = barsOf(sec, layer); if (!srcBars) return;
-    const cols = flatOf(sec, layer).length, maxDeg = scaleSemis.length - 1;
+    const cols = flatOf(sec, layer).length, maxDeg = gridOf(key).nd - 1;
     const minC = Math.min(...notes.map(n => n.c)), maxC = Math.max(...notes.map(n => n.c));
     const pivot = [...notes].sort((a, b) => a.c - b.c || a.deg - b.deg)[0].deg;   // first note's degree
     const bars = dupBars(srcBars);
-    const colOf = c => bars[Math.floor(c / meloBeats)][c % meloBeats];
+    const colOf = c => bars[Math.floor(c / gridOf(key).B)][c % gridOf(key).B];
     notes.forEach(n => { const cell = colOf(n.c); const at = cell.indexOf(n.deg); if (at >= 0) cell.splice(at, 1); });
     const placed = [];
     notes.forEach(n => {
@@ -3036,15 +3063,15 @@ export default function ProgressionWheel() {
   };
   // copy the selection immediately after itself, transposed by dd scale-steps (0 = repeat, ±1 = sequence)
   const echoMel = dd => {
-    const key = melSel.key, layer = melSel.layer, sec = secMelos[key];
+    const key = melSel.key, layer = melSel.layer, sec = secAt(key);
     const notes = selNotesList();
     if (!sec || notes.length < 1) return;
     const srcBars = barsOf(sec, layer); if (!srcBars) return;
-    const cols = flatOf(sec, layer).length, maxDeg = scaleSemis.length - 1;
+    const cols = flatOf(sec, layer).length, maxDeg = gridOf(key).nd - 1;
     const minC = Math.min(...notes.map(n => n.c)), maxC = Math.max(...notes.map(n => n.c));
     const span = maxC - minC + 1;
     const bars = dupBars(srcBars);
-    const colOf = c => bars[Math.floor(c / meloBeats)][c % meloBeats];
+    const colOf = c => bars[Math.floor(c / gridOf(key).B)][c % gridOf(key).B];
     const placed = [];
     notes.forEach(n => {
       const nc = n.c + span, nd = Math.max(0, Math.min(maxDeg, n.deg + dd));
@@ -3060,7 +3087,7 @@ export default function ProgressionWheel() {
   // call & response: keep the selection (the "call"), append an echo right after it whose LAST note
   // resolves home to the tonic (degree 0) — the classic antecedent → consequent answer
   const callResponseMel = () => {
-    const key = melSel.key, layer = melSel.layer, sec = secMelos[key];
+    const key = melSel.key, layer = melSel.layer, sec = secAt(key);
     const notes = selNotesList();
     if (!sec || notes.length < 1) return;
     const srcBars = barsOf(sec, layer); if (!srcBars) return;
@@ -3068,11 +3095,11 @@ export default function ProgressionWheel() {
     const minC = Math.min(...notes.map(n => n.c)), maxC = Math.max(...notes.map(n => n.c));
     const span = maxC - minC + 1;
     const bars = dupBars(srcBars);
-    const colOf = c => bars[Math.floor(c / meloBeats)][c % meloBeats];
+    const colOf = c => bars[Math.floor(c / gridOf(key).B)][c % gridOf(key).B];
     const placed = [];
     notes.forEach(n => {
       const nc = n.c + span; if (nc >= cols) return;
-      const nd = n.c === maxC ? 0 : n.deg;                 // the answer lands on the tonic
+      const nd = n.c === maxC ? tonicNear(n.deg, gridOf(key).nd) : n.deg;   // the answer lands on the tonic
       const cell = colOf(nc); if (!cell.includes(nd)) cell.push(nd);
       placed.push({ c: nc, deg: nd });
     });
@@ -3081,7 +3108,7 @@ export default function ProgressionWheel() {
   };
   // select every note in a section's melody (across the whole grid, not just what's scrolled into view)
   const selectAllMel = (key, layer) => {
-    const sec = secMelos[key]; if (!sec) return;
+    const sec = secAt(key); if (!sec) return;
     const list = [];
     (flatOf(sec, layer) || []).forEach((cell, c) => (cell || []).forEach(deg => list.push({ c, deg })));
     if (list.length) { setMelMove(true); setSelFrom(key, layer, list); }
@@ -3135,7 +3162,7 @@ export default function ProgressionWheel() {
         else setMelSel({ key:"", layer:0, notes:{} });        // tap on empty clears
         return;
       }
-      const sec = secMelos[dr.key]; if (!sec) return;
+      const sec = secAt(dr.key); if (!sec) return;
       const c0 = Math.min(dr.startC, dr.curC), c1 = Math.max(dr.startC, dr.curC);
       const d0 = Math.min(dr.startDeg, dr.curDeg), d1 = Math.max(dr.startDeg, dr.curDeg);
       const list = [];
@@ -3431,36 +3458,62 @@ export default function ProgressionWheel() {
     </optgroup>
   </>);
 
-  /* ---- the Score tab: suggested lines ----
-     The melody patterns are the Suggest tab's own, run over the score's chords and laid out across
+  /* ---- the Score tab: the melody tools ----
+     Which bars they act on, shared by both parts. A duel holds on to the bars it started with until
+     it is over, or turning the page would leave it with nothing to put back. */
+  const scoreRange = () => {
+    if (scoreSug.where === "sel" && scoreSel != null && scoreSel < scoreN) return [scoreSel, 1];
+    if (scoreSug.where === "all" || scoreSug.where === "gaps") return [0, scoreN];
+    return [scoreView.from, Math.min(scoreView.len, scoreN - scoreView.from)];
+  };
+  const scoreToolKey = part => {
+    const at = duel && scoreAt(duel.key);
+    if (at && at.part === part && at.cols === scoreC && at.sub === score.sub && at.from + at.count <= scoreN) return duel.key;
+    const [from, count] = scoreRange();
+    return `@${part}:${from}:${count}:${scoreC}:${score.sub}`;
+  };
+  const scoreLoopWas = useRef(null);
+  const scoreLoopChords = () => chords.map(c => ({ r: ((c.root - tonic) % 12 + 12) % 12, q: c.quality }));
+  /* The melody patterns are the Suggest tab's own, run over the score's chords and laid out across
      its two octaves; the basslines are the score's, because a written left hand has to follow a
      chord that changes mid-bar. Both write only over the bars asked for, as one step to undo. */
   const scoreSugWrite = part => {
-    const { where } = scoreSug;
-    const from = where === "sel" && scoreSel != null ? scoreSel : where === "view" ? scoreView.from : 0;
-    const count = where === "sel" && scoreSel != null ? 1 : where === "view" ? Math.min(scoreView.len, scoreN - from) : scoreN;
-    const loop = chords.map(c => ({ r: ((c.root - tonic) % 12 + 12) % 12, q: c.quality }));
+    const { where } = scoreSug, bass = part === "bass";
+    const [from, count] = scoreRange();
+    const loop = scoreLoopChords();
+    const pat = MELODY_PATTERNS.find(p => p.id === (bass ? scoreSug.bass : scoreSug.mel));
     let bars;
-    if (part === "bass") bars = suggestBassline(score, scoreSug.bass, from, count, scaleSemis, loop);
+    if (bass && !pat) bars = suggestBassline(score, scoreSug.bass, from, count, scaleSemis, loop);
     else {
-      const pat = MELODY_PATTERNS.find(p => p.id === scoreSug.mel) || MELODY_PATTERNS[0];
       const spots = rhythmSpots(scoreSug.rhythm, scoreC, score.sub, score.beats);
       const heard = scoreChordMap(score, loop).slice(from, from + count).map(bar => bar.find(Boolean));
       bars = melodyToScore(pat.gen({ nBars: count, B: scoreC, sub: score.sub, start: scoreSug.start % scaleSemis.length,
         cols: spots.map(x => x.c), lens: spots.map(x => x.len),
+        against: scoreSteps(score[bass ? "treble" : "bass"].bars.slice(from, from + count), scaleSemis),
         chordDegs: heard.map(ch => { const i = ch ? scaleSemis.indexOf(ch.r) : -1; return i >= 0 ? i : null; }) }), scaleSemis);
     }
     setScore(sc => writeScoreBars(sc, part, from, bars, where === "gaps"));
+    setMelTab({ ...melTab, [part === "bass" ? "@bass" : "@treble"]: "write" });
   };
+  const scoreRangeOpts = gaps => (<>
+    <option value="view">Bars {scoreView.from + 1}–{Math.min(scoreN, scoreView.from + scoreView.len)} (on screen)</option>
+    {scoreSel != null && <option value="sel">Bar {scoreSel + 1} (selected)</option>}
+    {gaps && <option value="gaps">Empty bars only</option>}
+    <option value="all">The whole score</option>
+  </>);
+  const scoreWhere = scoreSug.where === "sel" && scoreSel == null ? "view" : scoreSug.where;
   const scoreSugPanel = part => {
-    if (scoreSug.open !== part) return null;
     const set = patch => setScoreSug(v => ({ ...v, ...patch }));
-    const bass = part === "bass";
-    // counter-melodies need a second treble part to answer, and the bass patterns have their own panel
+    const bass = part === "bass", other = bass ? "treble" : "bass";
+    const counters = MELODY_PATTERNS.filter(p => p.needs === "lead");
+    // the one-octave bass patterns are left to the bass part, which has basslines of its own
     const pats = MELODY_PATTERNS.filter(p => !p.needs && !p.id.startsWith("bass"));
-    const cur = bass ? SCORE_BASSLINES.find(x => x.id === scoreSug.bass) : pats.find(p => p.id === scoreSug.mel);
-    const where = scoreSug.where === "sel" && scoreSel == null ? "view" : scoreSug.where;
-    const last = Math.min(scoreN, scoreView.from + scoreView.len);
+    const cur = (bass ? [...SCORE_BASSLINES, ...counters] : [...pats, ...counters]).find(p => p.id === (bass ? scoreSug.bass : scoreSug.mel));
+    const [from, count] = scoreRange();
+    const answers = !!(cur && cur.needs);
+    const stuck = answers && !scoreSteps(score[other].bars.slice(from, from + count), scaleSemis).some(b => b.some(c => c.length));
+    const counterOpts = <optgroup label={bass ? "Answering the melody" : "Answering the bassline"}>
+      {counters.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>;
     return (
       <div className="sugmel">
         <div className="selrow" style={{ flexWrap: "wrap", gap: 8 }}>
@@ -3468,45 +3521,36 @@ export default function ProgressionWheel() {
             <span className="keytag">{bass ? "Bassline" : "Melody pattern"}</span>
             {bass
               ? <select value={scoreSug.bass} onChange={e => set({ bass: e.target.value })}>
-                  {SCORE_BASSLINES.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+                  {SCORE_BASSLINES.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}{counterOpts}</select>
               : <select value={scoreSug.mel} onChange={e => set({ mel: e.target.value })}>
-                  {pats.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}
+                  {pats.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}{counterOpts}</select>}
           </div>
-          {!bass && <div className="selwrap" style={{ minWidth: 130 }}>
+          {!bass && !answers && <div className="selwrap" style={{ minWidth: 130 }}>
             <span className="keytag">Rhythm</span>
             <select value={scoreSug.rhythm} onChange={e => set({ rhythm: e.target.value })}>
               {RHYTHMS.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
           </div>}
-          {!bass && <div className="selwrap" style={{ minWidth: 110 }}>
+          {!bass && !answers && <div className="selwrap" style={{ minWidth: 110 }}>
             <span className="keytag">Start note</span>
             <select value={scoreSug.start} onChange={e => set({ start: +e.target.value })}>
               {scaleSemis.map((s, i) => <option key={i} value={i}>{spell((tonic + s) % 12, tonic, effMode)} · degree {i + 1}</option>)}</select>
           </div>}
           <div className="selwrap" style={{ minWidth: 150 }}>
             <span className="keytag">Write to</span>
-            <select value={where} onChange={e => set({ where: e.target.value })}>
-              <option value="view">Bars {scoreView.from + 1}–{last} (on screen)</option>
-              {scoreSel != null && <option value="sel">Bar {scoreSel + 1} (selected)</option>}
-              <option value="gaps">Empty bars only</option>
-              <option value="all">The whole score</option>
-            </select>
+            <select value={scoreWhere} onChange={e => set({ where: e.target.value })}>{scoreRangeOpts(true)}</select>
           </div>
         </div>
         <p className="arrnote" style={{ marginTop: 7 }}>{cur && cur.desc}</p>
-        <p className="arrnote" style={{ marginTop: 3 }}>Follows the chord lane; bars with no chord follow your progression.
-          {where === "gaps" ? "" : " Replaces what is in those bars; ↶ brings it back."}</p>
+        {stuck
+          ? <p className="arrnote" style={{ marginTop: 3, color: "#E9B3AB" }}>This one is written against the {bass ? "melody" : "bassline"}, and there are no notes there yet in those bars.</p>
+          : <p className="arrnote" style={{ marginTop: 3 }}>Follows the chord lane; bars with no chord follow your progression.
+              {scoreWhere === "gaps" ? "" : " Replaces what is in those bars; ↶ brings it back."}</p>}
         <div className="row" style={{ gap: 6, marginTop: 8 }}>
-          <button className="btn" onClick={() => scoreSugWrite(part)}>Write to grid</button>
-          <button className="mini" onClick={() => set({ open: "" })}>Close</button>
+          <button className="btn" disabled={stuck} onClick={() => scoreSugWrite(part)}>Write to grid</button>
         </div>
       </div>
     );
   };
-  const scoreSugBtn = (part, label) => (
-    <button className={"mini" + (scoreSug.open === part ? " on" : "")}
-      onClick={() => setScoreSug(v => ({ ...v, open: v.open === part ? "" : part }))}
-      title="Have a line written for you over the chords, in the key — then change whatever you like">{label}</button>
-  );
 
   /* ---- the Score tab's page ---- */
   const scorePanel = () => {
@@ -3537,17 +3581,56 @@ export default function ProgressionWheel() {
         })}
       </div>
     );
-    const partGrid = part => {
+    /* Each part is a melody workbench: the same tools as a section's, over the bars asked for. The
+       chords it is judged and suggested against are the ones in the lane, one a bar. */
+    const partBench = part => {
+      const key = scoreToolKey(part), at = scoreAt(key), L = SCORE_PARTS.indexOf(part), tk = "@" + part;
+      const heard = scoreChordMap(score, scoreLoopChords()).slice(at.from, at.from + at.count);
+      const d = { key, nbars: at.count, startBar: at.from,
+        cs: heard.map(bar => { const ch = bar.find(Boolean) || { r: 0, q: "maj" }; return { root: tonic + ch.r, quality: ch.q }; }),
+        launch: () => {
+          if (!scoreLoopWas.current) scoreLoopWas.current = { on: scoreLoop, to: scoreLoopTo };
+          setScoreLoop(true); setScoreLoopTo(at.from + at.count);
+          startScore(at.from);
+        },
+        landed: () => {
+          const was = scoreLoopWas.current; scoreLoopWas.current = null;
+          if (was) { setScoreLoop(was.on); setScoreLoopTo(was.to); }
+        } };
+      const busy = duel && duel.key === key;
+      return melodyWorkbench(d, secAt(key), L, {
+        tabKey: tk, part: part === "bass" ? "Bass" : "Treble",
+        suggestName: part === "bass" ? "✨ Suggest bassline" : "✨ Suggest melody",
+        suggest: scoreSugPanel(part), grid: partGrid(part, key),
+        range: (melTab[tk] || "write") === "suggest" ? null : (
+          <label className="secopt" style={{ flex: "0 0 auto" }}
+            title={busy ? "The duel keeps these bars until it is over" : "Which bars Variation, Check, Duel and Move work on"}>
+            <span className="optlbl">work on</span>
+            <select value={busy ? "duel" : scoreWhere === "gaps" ? "all" : scoreWhere} disabled={!!busy}
+              onChange={e => setScoreSug(v => ({ ...v, where: e.target.value }))}>
+              {busy && <option value="duel">Bars {at.from + 1}–{at.from + at.count} (duel)</option>}
+              {scoreRangeOpts(false)}
+            </select>
+          </label>),
+      });
+    };
+    const partGrid = (part, key) => {
+      const at = scoreAt(key), L = SCORE_PARTS.indexOf(part);
+      // a cell as the Move tools know it: its column within the bars being worked on, and its scale step
+      const relOf = (bar, col) => (bar >= at.from && bar < at.from + at.count ? (bar - at.from) * scoreC + col : -1);
       const used = new Set(score[part].bars.flat().flat());
       const rows = [...Array(SCORE_ROWS).keys()].reverse()
         .filter(s => scoreChrom || scaleSemis.includes(s % 12) || used.has(s));
       const ink = part === "treble" ? LAYER_INK[0] : LAYER_INK[3];
       return (
-        <div className="mscroll" data-sync="score" onScroll={syncScroll}>
+        <div className={"mscroll" + (melMove ? " mvmode" : "")} data-sync="score" onScroll={syncScroll}
+          // eight bars never fit a phone: in Move the cells take the finger, the bar numbers still scroll
+          style={melMove ? { touchAction: "pan-x pan-y" } : null}>
           {barHeader}
           {rows.map(semi => {
             const midi = partMidi(score, part, tonic, semi);
             const inKey = scaleSemis.includes(semi % 12);
+            const deg = inKey ? scaleSemis.indexOf(semi % 12) + 7 * Math.floor(semi / 12) : -1;
             return (
               <div key={semi} className="mline" style={{ gridTemplateColumns: tpl }}>
                 <span className={"mnote" + (semi % 12 === 0 ? " stonic" : "") + (inKey ? "" : " soff")}
@@ -3556,16 +3639,26 @@ export default function ProgressionWheel() {
                 {Array.from({ length: colsV }, (_, i) => {
                   const bar = from + Math.floor(i / scoreC), col = i % scoreC;
                   const on = score[part].bars[bar][col].includes(semi);
+                  const c = melMove ? relOf(bar, col) : -1, can = c >= 0 && deg >= 0;
+                  const mine = can && melSel.key === key && melSel.layer === L;
+                  const isSel = mine && melSel.notes[nKey(c, deg)];
+                  const inBox = can && melBox && melBox.key === key && c >= melBox.c0 && c <= melBox.c1 && deg >= melBox.d0 && deg <= melBox.d1;
+                  const isGhost = mine && melGhost && melGhost.key === key && melSel.notes[nKey(c - melGhost.dc, deg - melGhost.dd)];
                   return (
                     <div key={i} data-sp={part} data-bar={bar} data-col={col} data-semi={semi}
-                      onPointerDown={e => scoreDown(e, part, bar, col, semi)}
+                      data-mk={can ? key : undefined} data-c={can ? c : undefined} data-deg={can ? deg : undefined}
+                      onPointerDown={e => {
+                        if (!melMove) scoreDown(e, part, bar, col, semi);
+                        else if (can) melDown(e, key, c, deg, secAt(key), L);
+                      }}
                       onClick={() => {
                         if (skipClickRef.current) { skipClickRef.current = false; return; }
-                        scoreTapNote(part, bar, col, semi);
+                        if (!melMove) scoreTapNote(part, bar, col, semi);
                       }}
                       style={on ? { background: nowCol === bar * scoreC + col ? "#EAE2CC" : ink,
                         borderColor: nowCol === bar * scoreC + col ? "#EAE2CC" : ink } : null}
-                      className={"mcell" + (on ? " on" : "") + (inKey ? "" : " soff") + cellCls(bar, col)} />
+                      className={"mcell" + (on ? " on" : "") + (inKey ? "" : " soff") + (can ? " mv" : "")
+                        + (isSel ? " msel" : "") + (isGhost ? " mghost" : "") + (inBox ? " mbox" : "") + cellCls(bar, col)} />
                   );
                 })}
               </div>
@@ -3713,12 +3806,10 @@ export default function ProgressionWheel() {
 
         <div className="row gridhdr" style={{ marginTop: 12 }}>
           <span className="gridname">𝄞 <b>Treble</b> — the melody</span>
-          {scoreSugBtn("treble", "✨ Suggest melody")}
           {voiceSel("treble")}{octCtl("treble")}{mixCtl("treble")}
           <button className="mini" onClick={() => scoreClearLane("treble")} title="Clear every note of the melody">⌫ Clear part</button>
         </div>
-        {scoreSugPanel("treble")}
-        {partGrid("treble")}
+        {partBench("treble")}
 
         <div className="row gridhdr" style={{ marginTop: 14 }}>
           <span className="gridname">𝄢 <b>Bass</b> — chords and a bassline</span>
@@ -3751,12 +3842,10 @@ export default function ProgressionWheel() {
         {chordLane}
         <div className="row gridhdr">
           <span className="optlbl">bassline:</span>
-          {scoreSugBtn("bass", "✨ Suggest bassline")}
           {voiceSel("bass")}{octCtl("bass")}{mixCtl("bass")}
           <button className="mini" onClick={() => scoreClearLane("bass")} title="Clear every bass note (the chord lane is kept)">⌫ Clear part</button>
         </div>
-        {scoreSugPanel("bass")}
-        {partGrid("bass")}
+        {partBench("bass")}
 
         {scoreStaff && <div className="scorewrap" style={{ marginTop: 12 }}>
           <NotationScore measures={scoreStaffMeasures} instr="piano" meloBeats={scoreC} sub={score.sub} />
@@ -3809,7 +3898,7 @@ export default function ProgressionWheel() {
   const melKey = bars => JSON.stringify(bars);
   const VARY_IN_MAX = 8;                                    // past this the motif stops being the motif
   const varyRepeats = (d, L, pickNow) => {
-    const sec = secMelos[d.key]; if (!sec) return;
+    const sec = secAt(d.key); if (!sec) return;
     const cur = barsOf(sec, L); if (!cur) return;
     const k = varyKeyOf(d.key, L), st = varyIn[k];
     // "" = the auto mix; else one VARIATIONS id. `pickNow` lets the dropdown apply the instant it's
@@ -3825,8 +3914,8 @@ export default function ProgressionWheel() {
     const level = (fresh ? 0 : st.level) + 1;
     const seed = [...d.key].reduce((a, c) => a + c.charCodeAt(0), 0) * 131 + L * 17;
     const res = pick
-      ? varyWithinPick(base, { id: pick, nd: scaleSemis.length, seed, level })
-      : varyWithin(base, { nd: scaleSemis.length, amount: level, seed });
+      ? varyWithinPick(base, { id: pick, nd: gridOf(d.key).nd, seed, level })
+      : varyWithin(base, { nd: gridOf(d.key).nd, amount: level, seed });
     /* Two different ways the repeat-based edit can land nothing: the section has no restatement to
        treat as a variation of the first one (a one-off arch rather than a riff said four times), or
        it does repeat but the *picked* edit has nowhere to go inside those particular repeats — Merge
@@ -3836,7 +3925,7 @@ export default function ProgressionWheel() {
        broken. Fall back to editing the whole section directly, which searches every bar rather than
        only the repeat slots, so the picked edit gets every chance the section actually offers it. */
     const whole = !res.varied;
-    const out = whole ? varyWhole(base, { id: pick || undefined, nd: scaleSemis.length, seed, level }) : res;
+    const out = whole ? varyWhole(base, { id: pick || undefined, nd: gridOf(d.key).nd, seed, level }) : res;
     if (whole && !out.varied) {
       setVaryIn({ ...varyIn, [k]: { base, grid: melKey(cur), level: 0, pick, note: "nothing here to vary" } });
       return;
@@ -3869,7 +3958,7 @@ export default function ProgressionWheel() {
      already a note, wall to wall), where decorateSection falls back to shortening one note's tail by
      a column to fit an ornament in rather than reporting a dead end. */
   const decorateNotes = (d, L, pickNow) => {
-    const sec = secMelos[d.key]; if (!sec) return;
+    const sec = secAt(d.key); if (!sec) return;
     const cur = barsOf(sec, L); if (!cur) return;
     const k = varyKeyOf(d.key, L), st = decIn[k];
     const pick = pickNow != null ? pickNow : (decPick[k] || "");
@@ -3878,7 +3967,7 @@ export default function ProgressionWheel() {
     const level = (fresh ? 0 : st.level) + 1;
     // offset from varyRepeats' seed so the two controls don't land on the same choices by coincidence
     const seed = [...d.key].reduce((a, c) => a + c.charCodeAt(0), 0) * 131 + L * 17 + 90001;
-    const out = decorateSection(base, { id: pick || undefined, nd: scaleSemis.length, seed, level });
+    const out = decorateSection(base, { id: pick || undefined, nd: gridOf(d.key).nd, seed, level });
     if (!out.varied) {
       setDecIn({ ...decIn, [k]: { base, grid: melKey(cur), level: 0, pick, note: "nothing here to decorate" } });
       return;
@@ -3904,7 +3993,7 @@ export default function ProgressionWheel() {
      a pitch the melody didn't already have and nothing disappears — the same notes, reshuffled. Also
      always whole-section (no repeat-hunting), via varyWhole restricted to REARRANGE_VARIATIONS. */
   const rearrangeNotes = (d, L, pickNow) => {
-    const sec = secMelos[d.key]; if (!sec) return;
+    const sec = secAt(d.key); if (!sec) return;
     const cur = barsOf(sec, L); if (!cur) return;
     const k = varyKeyOf(d.key, L), st = rerIn[k];
     const pick = pickNow != null ? pickNow : (rerPick[k] || "");
@@ -3913,7 +4002,7 @@ export default function ProgressionWheel() {
     const level = (fresh ? 0 : st.level) + 1;
     // offset again, so Vary, Decorate and Rearrange never land on the same choices by coincidence
     const seed = [...d.key].reduce((a, c) => a + c.charCodeAt(0), 0) * 131 + L * 17 + 180002;
-    const out = varyWhole(base, { id: pick || undefined, nd: scaleSemis.length, seed, level, pool: REARRANGE_VARIATIONS });
+    const out = varyWhole(base, { id: pick || undefined, nd: gridOf(d.key).nd, seed, level, pool: REARRANGE_VARIATIONS });
     if (!out.varied) {
       setRerIn({ ...rerIn, [k]: { base, grid: melKey(cur), level: 0, pick, note: "nothing here to rearrange" } });
       return;
@@ -3933,14 +4022,14 @@ export default function ProgressionWheel() {
 
   /* ---- 🎲 shuffle pitches: random jumps, no menu, one button ---- */
   const shuffleMel = (d, L) => {
-    const sec = secMelos[d.key]; if (!sec) return;
+    const sec = secAt(d.key); if (!sec) return;
     const cur = barsOf(sec, L); if (!cur) return;
     const k = varyKeyOf(d.key, L), st = shufIn[k];
     const fresh = !st || melKey(cur) !== st.grid;
     const base = fresh ? cur : st.base;
     const level = (fresh ? 0 : st.level) + 1;
     const seed = [...d.key].reduce((a, c) => a + c.charCodeAt(0), 0) * 131 + L * 17 + 270003;
-    const out = shufflePitches(base, { nd: scaleSemis.length, seed, level });
+    const out = shufflePitches(base, { nd: gridOf(d.key).nd, seed, level });
     if (!out.varied) {
       setShufIn({ ...shufIn, [k]: { base, grid: melKey(cur), level: 0, note: "nothing here to shuffle" } });
       return;
@@ -3966,7 +4055,7 @@ export default function ProgressionWheel() {
      and Answer need an actual repeated motif, the same way Vary these notes' repeat-based path does,
      and say so when there isn't one rather than silently doing nothing. */
   const reshapeMel = (d, L, pickNow) => {
-    const sec = secMelos[d.key]; if (!sec) return;
+    const sec = secAt(d.key); if (!sec) return;
     const cur = barsOf(sec, L); if (!cur) return;
     const k = varyKeyOf(d.key, L), st = reshIn[k];
     const pick = pickNow != null ? pickNow : (reshPick[k] || RESHAPE_TYPES[0].id);
@@ -3975,7 +4064,7 @@ export default function ProgressionWheel() {
     const level = (fresh ? 0 : st.level) + 1;
     const type = RESHAPE_TYPES.find(t => t.id === pick) || RESHAPE_TYPES[0];
     const toggle = pick === "invert" || pick === "reverse";
-    const out = type.apply(base, { nd: scaleSemis.length, level });
+    const out = type.apply(base, { nd: gridOf(d.key).nd, level });
     if (!toggle && !out.varied) {
       const why = out.repeats != null && !out.repeats
         ? `nothing repeats here to ${pick === "answer" ? "answer" : "sequence"}`
@@ -4005,13 +4094,13 @@ export default function ProgressionWheel() {
      re-derives from the melody as it stood before the first one, so press two pushes harder rather
      than pushing the pushed, and the third press is the way back. */
   const syncopateMel = (d, L) => {
-    const sec = secMelos[d.key]; if (!sec) return;
+    const sec = secAt(d.key); if (!sec) return;
     const cur = barsOf(sec, L); if (!cur) return;
     const k = varyKeyOf(d.key, L), st = syncIn[k];
     const fresh = !st || melKey(cur) !== st.grid;
     const base = fresh ? cur : st.base;
     const level = ((fresh ? 0 : st.level) + 1) % 3;
-    const bars = level ? syncopateBars(base, meloSub, level) : dupBars(base);
+    const bars = level ? syncopateBars(base, gridOf(d.key).sub, level) : dupBars(base);
     const moved = melKey(bars) !== melKey(base);
     putLayer(d.key, L, bars);
     setSyncIn({ ...syncIn, [k]: { base, grid: melKey(bars), level,
@@ -4032,7 +4121,7 @@ export default function ProgressionWheel() {
     const base = dupBars(barsOf(sec, L) || []);
     if (!base.some(b => b.some(c => c.length))) return;
     const seed = duelSeedOf(d.key, L);
-    const pool = hookPool(base, { n: 8, seed, nd: scaleSemis.length });
+    const pool = hookPool(base, { n: 8, seed, nd: gridOf(d.key).nd });
     if (!pool.length) { setIoNote("This melody resists variation — nothing to duel against."); return; }
     setDuel({ key: d.key, L, seed, base, pool, champ: base, champLbl: "the original",
       chalIdx: 0, round: 0, side: null, loopWas: loopSec });
@@ -4058,7 +4147,7 @@ export default function ProgressionWheel() {
     // the pool spent, the champion breeds the next challenger — the family keeps converging
     if (duel.chalIdx + 1 >= pool.length)
       pool.push(mutateHook(champ, { seed: duel.seed + (duel.round + 1) * 977,
-        pass: duel.round + 2, nd: scaleSemis.length, amount: 2 }));
+        pass: duel.round + 2, nd: gridOf(d.key).nd, amount: 2 }));
     putLayer(d.key, duel.L, dupBars(champ));               // the grid always holds the champion
     setDuel({ ...duel, champ, champLbl, pool, chalIdx: duel.chalIdx + 1,
       round: duel.round + 1, side: "A" });
@@ -4068,6 +4157,7 @@ export default function ProgressionWheel() {
     putLayer(d.key, duel.L, dupBars(keepChamp ? duel.champ : duel.base));
     // a clip never took the section loop, so there is nothing to hand back for one
     if (!d.launch && loopSec === d.key && duel.loopWas !== d.key) toggleLoopSec(d);   // hand the loop back
+    if (d.landed) d.landed();                               // the score hands its own back
     setIoNote(keepChamp
       ? (duel.round ? `Kept ${duel.champLbl} after ${duel.round} duel${duel.round > 1 ? "s" : ""}.` : "Kept the original.")
       : "Duel cancelled — the melody is back as it was.");
@@ -7173,7 +7263,9 @@ export default function ProgressionWheel() {
        otherwise dragging across a bar buries everything you did before it under sixty-four
        snapshots and undo stops being able to reach any of it. */
     if (painting) return;
-    if (docJson === lastDocRef.current) return;
+    // a restore that lands exactly on its snapshot ends here, and has to lower its flag as it goes —
+    // left up, it would swallow the next real edit and leave that edit with no way back
+    if (docJson === lastDocRef.current) { restoringRef.current = false; return; }
     const prev = lastDocRef.current;
     lastDocRef.current = docJson;
     if (restoringRef.current) { restoringRef.current = false; return; }
@@ -7568,8 +7660,12 @@ export default function ProgressionWheel() {
      `d` carries key, cs (one chord per bar — a clip repeats the loop), nbars and startBar, plus
      optionally `launch`: how the duel loops a clip, since a clip is not on the song's timeline
      and toggleLoopSec has no bar window to loop. */
-  const melodyWorkbench = (d, sec, secL) => {
-    const tab = melTab[d.key] || "write";
+  /* `view` is what the Score tab puts in place of a section's own pieces: its two-octave `grid`, its
+     `suggest` panel, the `range` menu saying which bars the tools act on, and the part's name. */
+  const melodyWorkbench = (d, sec, secL, view = {}) => {
+    const partName = view.part || LAYER_NAMES[secL];
+    const tabKey = view.tabKey || d.key;
+    const tab = melTab[tabKey] || "write";
     const pick = sugSel[d.key] || { pat: MELODY_PATTERNS[0].id, start: 0 };
     const curPat = MELODY_PATTERNS.find(p => p.id === pick.pat) || MELODY_PATTERNS[0];
     const rhy = rhySel[d.key] || "straight";
@@ -7582,16 +7678,17 @@ export default function ProgressionWheel() {
                     <div className="melmodebar">
                       <div className="seg">
                         <button className={tab === "write" ? "on" : ""}
-                          onClick={() => setMelTab({ ...melTab, [d.key]: "write" })}>✎ Write</button>
+                          onClick={() => setMelTab({ ...melTab, [tabKey]: "write" })}>✎ Write</button>
                         <button className={tab === "suggest" ? "on" : ""}
-                          onClick={() => setMelTab({ ...melTab, [d.key]: "suggest" })}>✨ Suggest</button>
+                          onClick={() => setMelTab({ ...melTab, [tabKey]: "suggest" })}>{view.suggestName || "✨ Suggest"}</button>
                         <button className={tab === "check" ? "on" : ""}
                           title="The hook report card — this part's melody scored against the shapes that make tunes stick, each line with a one-tap fix"
-                          onClick={() => setMelTab({ ...melTab, [d.key]: "check" })}>🩺 Check</button>
+                          onClick={() => setMelTab({ ...melTab, [tabKey]: "check" })}>🩺 Check</button>
                         <button className={tab === "duel" ? "on" : ""}
                           title="The hook duel — breed rivals of this melody and audition them pairwise; the winner takes the grid"
-                          onClick={() => setMelTab({ ...melTab, [d.key]: "duel" })}>⚔ Duel</button>
+                          onClick={() => setMelTab({ ...melTab, [tabKey]: "duel" })}>⚔ Duel</button>
                       </div>
+                      {view.range}
                       {tab === "write" && <div className="seg">
                           <button className={!melMove ? "on" : ""} title="Write notes. Hold the button down and drag to paint a run of them — press an empty cell to draw, a full one to rub out."
                             onClick={() => { setMelMove(false); setMelSel({ key:"", layer:0, notes:{} }); }}>✎ Draw</button>
@@ -7788,7 +7885,8 @@ export default function ProgressionWheel() {
                         })()}
                     </div>
 
-                    {tab === "suggest" && (
+                    {tab === "suggest" && view.suggest}
+                    {tab === "suggest" && !view.suggest && (
                       <div className="sugmel">
                         <div className="selrow" style={{ flexWrap:"wrap", gap:8 }}>
                           <div className="selwrap" style={{ minWidth:170 }}>
@@ -7816,7 +7914,7 @@ export default function ProgressionWheel() {
                             </select>
                           </div>
                         </div>
-                        <p className="arrnote" style={{ marginTop:7 }}>Writing to melody <b>{LAYER_NAMES[secL]}</b>. {curPat.desc}</p>
+                        <p className="arrnote" style={{ marginTop:7 }}>Writing to melody <b>{partName}</b>. {curPat.desc}</p>
                         <p className="arrnote" style={{ marginTop:3 }}><b>{curRhy.name}</b> — {curRhy.desc}</p>
                         {(() => {
                           // a counter-melody is written against another part; with nothing to
@@ -7837,7 +7935,7 @@ export default function ProgressionWheel() {
                               <button className="btn" disabled={stuck}
                                 onClick={() => applyPattern(d, sec, pick.pat, pick.start, secL, rhy)}>
                                 Write to grid</button>
-                              <button className="mini" onClick={() => clearMelody(d, sec, secL)}>Clear melody {LAYER_NAMES[secL]}</button>
+                              <button className="mini" onClick={() => clearMelody(d, sec, secL)}>Clear melody {partName}</button>
                             </div>
                           </>);
                         })()}
@@ -7853,9 +7951,9 @@ export default function ProgressionWheel() {
                       const any = bars && bars.some(b => b.some(c => c.length));
                       if (!any) return (
                         <div className="sugmel"><p className="arrnote">
-                          Nothing on part <b>{LAYER_NAMES[secL]}</b>'s grid yet — write or suggest a
+                          Nothing on part <b>{partName}</b>'s grid yet — write or suggest a
                           melody first, then check it here.</p></div>);
-                      const u = { bars, nd: scaleSemis.length, sub: meloSub, chordDegs: chordDegsOf(d.cs) };
+                      const u = { bars, nd: gridOf(d.key).nd, sub: gridOf(d.key).sub, chordDegs: chordDegsOf(d.cs) };
                       const rep = hookReport(u);
                       const inkOf = s => s >= 0.99 ? "#54B79D" : s >= 0.6 ? "#E8A33D" : "#E0687F";
                       return (
@@ -7863,7 +7961,7 @@ export default function ProgressionWheel() {
                           <div className="row" style={{ gap:10, alignItems:"baseline" }}>
                             <span style={{ fontSize:26, fontWeight:700, color: inkOf(rep.score / 100) }}>{rep.score}</span>
                             <span className="keytag">{rep.grade}</span>
-                            <span className="rlbl" style={{ opacity:.6 }}>part {LAYER_NAMES[secL]} · the shapes that make tunes stick</span>
+                            <span className="rlbl" style={{ opacity:.6 }}>part {partName} · the shapes that make tunes stick</span>
                           </div>
                           {rep.checks.map(c => (
                             <div key={c.id} className="row" title={c.tip}
@@ -7901,7 +7999,7 @@ export default function ProgressionWheel() {
                           </p>
                           <div className="row" style={{ gap:6, marginTop:8 }}>
                             <button className="btn" disabled={!any} onClick={() => startDuel(d, sec, secL)}>⚔ Start the duel</button>
-                            {!any && <span className="rlbl" style={{ opacity:.7 }}>write a melody on part {LAYER_NAMES[secL]} first</span>}
+                            {!any && <span className="rlbl" style={{ opacity:.7 }}>write a melody on part {partName} first</span>}
                           </div>
                         </div>);
                       return (
@@ -7930,7 +8028,7 @@ export default function ProgressionWheel() {
                         </div>);
                     })()}
 
-                    <div className={"mscroll" + (melMove ? " mvmode" : "")}
+                    {view.grid || <div className={"mscroll" + (melMove ? " mvmode" : "")}
                       data-sync={d.key} onScroll={syncScroll}>
                       <div className="mline" style={{ gridTemplateColumns:`${GRID_GUT}px repeat(${cols}, minmax(${melCell}px,1fr))` }}>
                         <span />
@@ -7976,7 +8074,7 @@ export default function ProgressionWheel() {
                           })}
                         </div>
                       ))}
-                    </div>
+                    </div>}
     </>);
   };
   const sectionCard = (d, di, view = {}) => {
