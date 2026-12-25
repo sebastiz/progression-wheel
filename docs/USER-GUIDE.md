@@ -159,6 +159,10 @@ on the bass clef.
   Tap it again with the same chord picked to remove it. **⤵ Fill with the progression** lays the loop
   along the lane, one chord a bar, from the selected bar (or bar 1) to the end. The chord **style**
   plays it held, on every beat, or broken as an arpeggio, and it is voiced low, on the bass staff.
+- **Chord notes.** The melody can use any note of the key; the bass follows the chord playing at the time.
+  **💡 Chord notes** lights up that chord's notes on the bass grid, changing wherever the chord does, with
+  the root brightest. A bar with no chord in the lane shows the progression's. The other rows still
+  work: they are for passing between chord notes.
 - **Bars.** **＋ 1 / ＋ 4 / ＋ 8** add bars at the end (they start silent). Tap a bar number above the
   grids to select it: insert a bar before or after it, **⧉ Duplicate** it (or **⧉ last 4** — the four
   bars ending at it, for a repeated phrase), clear it, move it with **◀ ▶**, or delete it. The grids

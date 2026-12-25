@@ -782,6 +782,7 @@ export default function ProgressionWheel() {
   const [scoreChord, setScoreChord] = useState("");   // the chord-lane token being placed
   const [scoreChrom, setScoreChrom] = useState(false); // show every semitone, not just the key's
   const [scoreStaff, setScoreStaff] = useState(true);
+  const [scoreTones, setScoreTones] = useState(true);  // light up the current chord's notes on the bass grid
   const [scoreLoop, setScoreLoop] = useState(false);
   const [scorePos, setScorePos] = useState(-1);       // the playhead, in columns from the top
   const [scoreLoopTo, setScoreLoopTo] = useState(0);   // the last bar the loop plays; 0 = the last one written
@@ -3688,8 +3689,13 @@ export default function ProgressionWheel() {
       // a cell as the Move tools know it: its column within the bars being worked on, and its scale step
       const relOf = (bar, col) => (bar >= at.from && bar < at.from + at.count ? (bar - at.from) * scoreC + col : -1);
       const used = new Set(score[part].bars.flat().flat());
+      /* The bass follows one chord at a time, so its grid shows which notes that is, column by column:
+         0 for the root, 1 for the chord's other notes. It reads the same chords as ✨ Suggest bassline —
+         the lane, or the progression in a bar that has none. A borrowed chord's own notes get a row. */
+      const tones = part === "bass" && scoreTones ? scoreChordMap(score, scoreLoopChords()).slice(from, to).flat()
+        .map(ch => ch && new Map(chordIvs(ch.q).map((iv, k) => [(ch.r + iv) % 12, k ? 1 : 0]))) : null;
       const rows = [...Array(SCORE_ROWS).keys()].reverse()
-        .filter(s => scoreChrom || scaleSemis.includes(s % 12) || used.has(s));
+        .filter(s => scoreChrom || scaleSemis.includes(s % 12) || used.has(s) || (tones && tones.some(t => t && t.has(s % 12))));
       const ink = part === "treble" ? LAYER_INK[0] : LAYER_INK[3];
       return (
         <div className={"mscroll" + (melMove ? " mvmode" : "")} data-sync="score" onScroll={syncScroll}
@@ -3713,6 +3719,7 @@ export default function ProgressionWheel() {
                   const isSel = mine && melSel.notes[nKey(c, deg)];
                   const inBox = can && melBox && melBox.key === key && c >= melBox.c0 && c <= melBox.c1 && deg >= melBox.d0 && deg <= melBox.d1;
                   const isGhost = mine && melGhost && melGhost.key === key && melSel.notes[nKey(c - melGhost.dc, deg - melGhost.dd)];
+                  const tone = tones && tones[i] ? tones[i].get(semi % 12) : undefined;
                   return (
                     <div key={i} data-sp={part} data-bar={bar} data-col={col} data-semi={semi}
                       data-mk={can ? key : undefined} data-c={can ? c : undefined} data-deg={can ? deg : undefined}
@@ -3727,6 +3734,7 @@ export default function ProgressionWheel() {
                       style={on ? { background: nowCol === bar * scoreC + col ? "#EAE2CC" : ink,
                         borderColor: nowCol === bar * scoreC + col ? "#EAE2CC" : ink } : null}
                       className={"mcell" + (on ? " on" : "") + (inKey ? "" : " soff") + (can ? " mv" : "")
+                        + (tone === 0 ? " croot" : tone === 1 ? " ctone" : "")
                         + (isSel ? " msel" : "") + (isGhost ? " mghost" : "") + (inBox ? " mbox" : "") + cellCls(bar, col)} />
                   );
                 })}
@@ -3976,7 +3984,13 @@ export default function ProgressionWheel() {
           <span className="optlbl">bassline:</span>
           {voiceSel("bass")}{octCtl("bass")}{mixCtl("bass")}
           <button className="mini" onClick={() => scoreClearLane("bass")} title="Clear every bass note (the chord lane is kept)">⌫ Clear part</button>
+          <button className={"mini" + (scoreTones ? " on" : "")} aria-pressed={scoreTones} onClick={() => setScoreTones(v => !v)}
+            title="Light up the notes of the chord playing in each bar. They always fit under it; the other notes are for passing between them.">💡 Chord notes</button>
         </div>
+        {scoreTones && <div className="row gridhdr ctkey">
+          <span className="mcell croot" /> <span className="gridname">root, the safest note</span>
+          <span className="mcell ctone" /> <span className="gridname">the chord's other notes</span>
+        </div>}
         {partBench("bass")}
 
         {scoreStaff && <div className="scorewrap" style={{ marginTop: 12 }}>
@@ -10472,6 +10486,9 @@ export default function ProgressionWheel() {
         .mcell.soff:not(.on) { background:var(--sunk); }
         .mnote.soff { opacity:.6; font-style:italic; }
         .mnote.stonic { color:var(--ink-serif); font-weight:700; }
+        .mcell.croot:not(.on):not(.mbox):not(.mghost) { background:rgba(224,184,90,.5); border-color:rgba(224,184,90,.95); }
+        .mcell.ctone:not(.on):not(.mbox):not(.mghost) { background:rgba(224,184,90,.17); }
+        .ctkey .mcell { width:20px; cursor:default; }
         .mcell.scell { height:20px; position:relative; overflow:visible; }
         .scell .sclbl { position:absolute; left:2px; top:2px; font-size:var(--fs-xs); font-weight:700; white-space:nowrap; pointer-events:none; z-index:1; }
         .mbar.sbar { cursor:pointer; background:var(--line); color:var(--muted); text-align:left; padding-left:4px; }

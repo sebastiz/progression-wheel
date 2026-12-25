@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **💡 Chord notes on the Score tab's bass grid.** The notes of the chord playing in each bar are lit up, the
+  root brightest, so you can see which bass notes fit as the chords change.
 - **Whole songs on the Score tab.** A **song structure** menu makes the bars for a full song and puts each
   section on its own tab: Intro, Verse 1, Chorus 1 and so on. Sections of one kind share their music, so an
   edit to one chorus is an edit to all of them, until you make one different. Sections can be resized,
