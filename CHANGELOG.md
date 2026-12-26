@@ -1,6 +1,16 @@
 # Changelog
 
 ## Unreleased
+- **A tidier Score tab.** What shows is the section tabs, the grids and Play. The rest is in four labelled
+  panels: **🗂 Song structure**, **📐 Shape** (bars, length, octaves, time, grid, key), **✨ Create melody**
+  and **✨ Create bassline** (suggestions, Draw and Move, Variation, Check, Duel, sound).
+- **🔁 Repeat under every bar.** Copy a bar of the melody or the bassline over the next one, two, three or
+  more, or to the end of the section. **↶** at the start of the same row undoes the last change.
+- **Undo keeps your place on the Score tab** instead of going back to the first bar of the whole song.
+- **Notes join up.** On the Score tab a run of notes no longer sounds clipped: each one holds for all of its
+  cells and runs into the next. A held note is drawn as one bar instead of a row of boxes.
+- **💡 Chord notes on the Score tab's bass grid.** The notes of the chord playing in each bar are lit up, the
+  root brightest, so you can see which bass notes fit as the chords change.
 - **Whole songs on the Score tab.** A **song structure** menu makes the bars for a full song and puts each
   section on its own tab: Intro, Verse 1, Chorus 1 and so on. Sections of one kind share their music, so an
   edit to one chorus is an edit to all of them, until you make one different. Sections can be resized,

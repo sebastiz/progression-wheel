@@ -132,6 +132,14 @@ The rest of the app is built round the chord loop. The **🎶 Score** tab is for
 start to finish instead: a grand staff with a **treble** part, a **bass** part, and a **chord lane**
 on the bass clef.
 
+- **Where things are.** The section tabs, the grids and Play always show. Everything else is in four panels
+  that open and close: **🗂 Song structure** (choose a structure, add, move or remove a section, MIDI),
+  **📐 Shape** (add bars, length, bar tools, how many bars show, octaves, time, grid, key and mode),
+  **✨ Create melody** and **✨ Create bassline** (suggestions, Draw and Move, Variation, Check, Duel, sound;
+  the chord palette is with the bassline).
+- **Repeating a bar.** Under each bar, **🔁 Repeat** copies it over the next one or more bars, or to the end
+  of the section, in that part only. If the section is too short it grows. **↶** at the start of the row
+  undoes the last change.
 - **Writing notes.** The two grids work exactly like the melody grid — click or press and drag to
   draw, start a stroke on a note to rub out, tap on a phone. The same pitch in neighbouring cells is
   one held note. Each grid shows two octaves of the key's notes; **♯♭ Chromatic** shows all twelve
@@ -159,6 +167,10 @@ on the bass clef.
   Tap it again with the same chord picked to remove it. **⤵ Fill with the progression** lays the loop
   along the lane, one chord a bar, from the selected bar (or bar 1) to the end. The chord **style**
   plays it held, on every beat, or broken as an arpeggio, and it is voiced low, on the bass staff.
+- **Chord notes.** The melody can use any note of the key; the bass follows the chord playing at the time.
+  **💡 Chord notes** lights up that chord's notes on the bass grid, changing wherever the chord does, with
+  the root brightest. A bar with no chord in the lane shows the progression's. The other rows still
+  work: they are for passing between chord notes.
 - **Bars.** **＋ 1 / ＋ 4 / ＋ 8** add bars at the end (they start silent). Tap a bar number above the
   grids to select it: insert a bar before or after it, **⧉ Duplicate** it (or **⧉ last 4** — the four
   bars ending at it, for a repeated phrase), clear it, move it with **◀ ▶**, or delete it. The grids
