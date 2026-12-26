@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Note length on the Score tab.** The melody and the bassline can each be played as drawn, short and
+  bouncy, light, smooth, left to ring, or with a groove, without changing the notes. It is heard straight
+  away, saves with the song, and goes into the MIDI file.
+- **Octaves moved into the Create panels**, each with the part it moves.
 - **Score tab layout.** **🗂 Song structure** sits above the section tabs, chords have a panel of their own, and
   the Create panels name what they will change — *Create melody for Verse 1* — which is the open section
   unless you choose otherwise.

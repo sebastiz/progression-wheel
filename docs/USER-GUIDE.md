@@ -134,10 +134,13 @@ on the bass clef.
 
 - **Where things are.** The section tabs, the grids and Play always show. Everything else is in five panels
   that open and close: **🗂 Song structure** (choose a structure, add, move or remove a section, MIDI),
-  **📐 Shape** (add bars, length, bar tools, how many bars show, octaves, time, grid, key and mode),
-  **✨ Create melody** and **✨ Create bassline** (suggestions, Draw and Move, Variation, Check, Duel, sound),
+  **📐 Shape** (add bars, length, bar tools, how many bars show, time, grid, key and mode),
+  **✨ Create melody** and **✨ Create bassline** (suggestions, Draw and Move, Variation, Check, Duel, octave, note length, sound),
   and **🎹 Place chords** (the chord palette, fill, style, sound). The Create panels say which bars they will
   change: the open section, unless you pick others under **Write to** or **Work on**.
+- **Note length.** In each Create panel, **note length** sets how the part is played: as drawn, short and
+  bouncy, light, smooth, let it ring, or groove (full notes on the beat, short ones between). It covers
+  the whole part and changes only the sound and the MIDI file; the notes on the grid stay as drawn.
 - **Repeating a bar.** Under each bar, **🔁 Repeat** copies it over the next one or more bars, or to the end
   of the section, in that part only. If the section is too short it grows. **↶** at the start of the row
   undoes the last change.

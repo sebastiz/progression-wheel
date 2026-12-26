@@ -4463,6 +4463,21 @@ console.log(`drum patterns: ${drum16} at sixteenths`);
     if (M.tonicNear(6, 7) !== 0 || M.tonicNear(12, 15) !== 14 || M.tonicNear(3, 15) !== 0) problems.push("tonicNear picked the wrong tonic");
     console.log(`score: ${ran} melody-tool edits over two octaves, all in key`);
   }
+  // note length: how a part is played, never what is written, and the MIDI file agrees with playback
+  {
+    const w = S.newScore(4, 2, 4), b = w.treble.bars;
+    b[0][0].push(0); b[0][1].push(0); b[0][2].push(4); b[0][5].push(7); b[3][0].push(0);   // held 2, joined 1, an offbeat, a last note
+    const play = f => S.playedNotes({ ...w, treble: { ...w.treble, feel: f } }, "treble").map(n => n.cols);
+    const want = { written: [2, 1, 1, 1], short: [.9, .45, .45, .45], light: [1.44, .72, .72, .72], smooth: [2, 1, 1, 1], ring: [2, 3, 16, 16], groove: [2, 1, .4, 1] };
+    for (const f of S.NOTE_FEELS) {
+      const got = play(f.id);
+      if (got.some((x, i) => Math.abs(x - want[f.id][i]) > 1e-9)) problems.push(`score: note length ${f.id} gave ${got}`);
+      const v = { ...w, treble: { ...w.treble, feel: f.id } }, back = S.unpackScore(S.packScore(v));
+      if ((back.treble.feel || "written") !== f.id) problems.push(`score: note length ${f.id} was not saved`);
+      const len = S.scoreMidiParts(v, 0).trebleLen;
+      if (f.id !== "written" && Math.abs(len(5, S.partMidi(v, "treble", 0, 7)) - want[f.id][2]) > 1e-9) problems.push(`score: MIDI ignores note length ${f.id}`);
+    }
+  }
   // repeating a bar: that part only, over the bars after it, growing the score only when it has to
   {
     const w = S.newScore(4, 2, 4); w.treble.bars[1][0].push(4); w.treble.bars[2][3].push(9); w.bass.bars[2][0].push(7);

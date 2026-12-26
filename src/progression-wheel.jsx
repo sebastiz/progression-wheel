@@ -8,7 +8,7 @@ import { midiBytes, parseMidiMelody } from "./midi.js";
 import { ALS_COLORS, alsBytes } from "./als.js";
 import { REC_SOURCES, hzToMidiF, recDetectPitch, recToEvents, recTrackNotes } from "./pitch.js";
 import { decodeSong, encodeSong, makeSong, songBeats, songMelos, songScore, unpackBeats } from "./song.js";
-import { SCORE_ADD_SECTIONS, SCORE_FORMS, SCORE_SECTIONS, addSection, applyForm, dropForm, formOf, formSpans, moveSection, ownSection, removeSection, resizeSection, sectionOp, syncForm, SCORE_BASSLINES, SCORE_BEATS, SCORE_STEPS, SCORE_CHORD_STYLES, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, parseChordTok, partMidi, partNotes, removeBars, repeatBar, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreSteps, scoreWritten, setScoreMeter, stepsToScore, suggestBassline, writeScoreBars } from "./score.js";
+import { SCORE_ADD_SECTIONS, SCORE_FORMS, SCORE_SECTIONS, addSection, applyForm, dropForm, formOf, formSpans, moveSection, ownSection, removeSection, resizeSection, sectionOp, syncForm, SCORE_BASSLINES, SCORE_BEATS, SCORE_STEPS, SCORE_CHORD_STYLES, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, parseChordTok, partMidi, playedNotes, NOTE_FEELS, removeBars, repeatBar, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreSteps, scoreWritten, setScoreMeter, stepsToScore, suggestBassline, writeScoreBars } from "./score.js";
 import { LSEP, tonicNear, ARPS, ARP_BY_ID, ARP_RATES, GATES, GATE_BY_ID, MEL_GRIDS, gridSub, hash01, layerFx, LAYER_DEFAULT_INSTR, LAYER_DEFAULT_OCT, LAYER_DEFAULT_VOL, LAYER_INK, LAYER_NAMES, LAYER_OCT_MAX, LAYER_OCT_MIN, MAX_LAYERS, MELODY_PATTERNS, MOD_GROUPS, MODS, MOD_BY_KEY, LFO_RATES, ECHO_TIMES, euclidHit, modOf, modCount, NARRATIVES, RHYTHMS, ROLE_RHYTHM, blankBars, layerGain, rescaleBar, rhythmSpots, varyBars, varyPass, varyWithin, varyWithinPick, varyWhole, VARIATIONS, DECORATE_VARIATIONS, decorateSection, REARRANGE_VARIATIONS, shufflePitches, RESHAPE_TYPES, partMoveOf, DRUM_MOVES, fillHitAt } from "./melody.js";
 import { SYNC_LEVELS, bassRiffBars, hookPool, hookReport, mutateHook, riffShapeName, syncopateBars } from "./hook.js";
 import { makeZip, safeName } from "./zip.js";
@@ -3824,11 +3824,26 @@ export default function ProgressionWheel() {
       <button className={"mini" + (score[lane].mute ? " on" : "")} onClick={() => scorePartSet(lane, { mute: !score[lane].mute })}
         title="Mute this part — it stays written, and leaves the stave and the MIDI file while muted">{score[lane].mute ? "🔇 muted" : "🔈 mute"}</button>
     </>);
+    // how long the part's notes are held, and what that sounds like
+    const feelCtl = lane => {
+      const cur = NOTE_FEELS.find(f => f.id === (score[lane].feel || "written"));
+      return (
+        <div className="row gridhdr">
+          <label className="secopt" title="How long each note is held when it plays. Your notes on the grid stay as you drew them.">
+            <span className="optlbl">note length</span>
+            <select value={cur.id} onChange={e => scorePartSet(lane, { feel: e.target.value })}>
+              {NOTE_FEELS.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+            </select>
+          </label>
+          <span className="gridname">{cur.desc}</span>
+        </div>
+      );
+    };
     const octCtl = lane => (
       <span className="row" style={{ gap: 3, alignItems: "center" }} title="Move the whole part up or down an octave">
-        <button className="mini" disabled={score[lane].oct <= -2} onClick={() => scorePartSet(lane, { oct: score[lane].oct - 1 })}>8vb</button>
+        <button className="mini" disabled={score[lane].oct <= -2} onClick={() => scorePartSet(lane, { oct: score[lane].oct - 1 })}>▼ Octave</button>
         <span className="optlbl">{score[lane].oct > 0 ? "+" : ""}{score[lane].oct || 0} oct</span>
-        <button className="mini" disabled={score[lane].oct >= 2} onClick={() => scorePartSet(lane, { oct: score[lane].oct + 1 })}>8va</button>
+        <button className="mini" disabled={score[lane].oct >= 2} onClick={() => scorePartSet(lane, { oct: score[lane].oct + 1 })}>▲ Octave</button>
       </span>
     );
     // which bars the Create tools will change, said on the panel itself; and who else that reaches
@@ -3975,10 +3990,6 @@ export default function ProgressionWheel() {
             </div>
           </div>
           <div className="row gridhdr">
-            <span className="optlbl">melody</span>{octCtl("treble")}
-            <span className="optlbl">bass</span>{octCtl("bass")}
-          </div>
-          <div className="row gridhdr">
             <label className="secopt" title="Beats in a bar. Changing it keeps every note on its beat; beats past the end of a shorter bar are dropped.">
               <span className="optlbl">time</span>
               <select value={score.beats} onChange={e => setScore(sc => setScoreMeter(sc, +e.target.value, sc.sub))}>
@@ -4014,12 +4025,13 @@ export default function ProgressionWheel() {
         </div>)}
 
         <div className="scparthdr">𝄞 <b>Melody</b></div>
-        {fold("treble", `✨ Create melody for ${scoreTarget}`, "suggest, move, vary, check, duel, sound")}
+        {fold("treble", `✨ Create melody for ${scoreTarget}`, "suggest, vary, octave, note length, sound")}
         {scoreFold.treble && scoreShared}
         {scoreFold.treble && <div className="row gridhdr">
-          {voiceSel("treble")}{mixCtl("treble")}
+          {voiceSel("treble")}{octCtl("treble")}{mixCtl("treble")}
           <button className="mini" onClick={() => scoreClearLane("treble")} title="Clear every note of the melody">⌫ Clear part</button>
         </div>}
+        {scoreFold.treble && feelCtl("treble")}
         {partBench("treble")}
 
         <div className="scparthdr">🎹 <b>Chords</b></div>
@@ -4053,15 +4065,16 @@ export default function ProgressionWheel() {
         {chordLane}
 
         <div className="scparthdr">𝄢 <b>Bassline</b></div>
-        {fold("bass", `✨ Create bassline for ${scoreTarget}`, "suggest, move, vary, check, duel, sound")}
+        {fold("bass", `✨ Create bassline for ${scoreTarget}`, "suggest, vary, octave, note length, sound")}
         {scoreFold.bass && (<>
           {scoreShared}
           <div className="row gridhdr">
-            {voiceSel("bass")}{mixCtl("bass")}
+            {voiceSel("bass")}{octCtl("bass")}{mixCtl("bass")}
             <button className="mini" onClick={() => scoreClearLane("bass")} title="Clear every bass note (the chord lane is kept)">⌫ Clear part</button>
             <button className={"mini" + (scoreTones ? " on" : "")} aria-pressed={scoreTones} onClick={() => setScoreTones(v => !v)}
               title="Light up the notes of the chord playing in each bar. They always fit under it; the other notes are for passing between them.">💡 Chord notes</button>
           </div>
+          {feelCtl("bass")}
           {scoreTones && <div className="row gridhdr ctkey">
             <span className="mcell croot" /> <span className="gridname">root, the safest note</span>
             <span className="mcell ctone" /> <span className="gridname">the chord's other notes</span>
@@ -6166,13 +6179,8 @@ export default function ProgressionWheel() {
       const cols = scoreCols(doc), total = scoreBars(doc) * cols;
       const at = Array.from({ length: total }, () => []);
       for (const part of SCORE_PARTS) if (!doc[part].mute)
-        {
-          const flat = doc[part].bars.flat();
-          // a note with another straight after it is joined to it, not lifted off early
-          for (const nt of partNotes(doc[part].bars))
-            at[nt.col].push({ lane: part, mids: [partMidi(doc, part, key, nt.semi)], dur: nt.dur, line: true,
-              joined: !!(flat[nt.col + nt.dur] || []).length });
-        }
+        for (const nt of playedNotes(doc, part))
+          at[nt.col].push({ lane: part, mids: [partMidi(doc, part, key, nt.semi)], dur: nt.cols, line: true, extra: nt.extra });
       if (!doc.chords.mute) for (const ch of chordSpans(doc.chords.bars)) {
         const v = chordVoicing(ch.r, ch.q, key);
         for (const h of chordHits(doc, ch)) if (h.col < total)
@@ -6236,7 +6244,7 @@ export default function ProgressionWheel() {
           play(e.lane, next + j * (e.roll || 0), md, e.line
             // a voice starts to fade a little before the length it is given, so a written note is given
             // that much more: it holds for all of its cells, and runs under the start of the next one
-            ? Math.min(dur, end - col) * colDur + (e.joined ? 0.12 : 0.05)
+            ? Math.max(0.07, Math.min(dur, end - col) * colDur + e.extra)
             : Math.min(dur, end - col) * colDur * 0.97));
         // coming in part-way through a held note or chord picks it up for what is left of it
         if (entering) for (let c = 0; c < col; c++) for (const e of now.at[c]) if (c + e.dur > col) hit(e, c + e.dur - col);
@@ -6718,8 +6726,8 @@ export default function ProgressionWheel() {
     const rel = (tonic + MODES[effMode].rel) % 12;
     const bars = Array.from({ length: n }, () => ({ chord: { root: tonic, quality: "maj" } }));
     const mel = [
-      { cols: parts.treble, program: programOf(score.treble.instr), name: "Melody" },
-      { cols: parts.bass, program: programOf(score.bass.instr), name: "Bass" },
+      { cols: parts.treble, lenOf: parts.trebleLen, program: programOf(score.treble.instr), name: "Melody" },
+      { cols: parts.bass, lenOf: parts.bassLen, program: programOf(score.bass.instr), name: "Bass" },
     ];
     download(midiBytes(effBpm, score.beats, bars, () => null, mel, kit, score.sub, null, {
       skipChords: true, sharps: MAJOR_SIG[((rel % 12) + 12) % 12], minor: MODES[effMode].family === "minor",
