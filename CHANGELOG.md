@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **The bass can have the tune.** ✨ Suggest bassline now offers every melody pattern as well as the classic
+  basslines, with its own rhythm and start note.
 - **Melody and bassline on one phone screen.** The Score tab's grids now sit together below the panels, with
   the chords between them, and their rows shrink to fit the height of the screen. On a phone the play bar
   is a single line on this tab; Tap and A/B are on the others.
