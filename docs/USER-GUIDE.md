@@ -132,11 +132,12 @@ The rest of the app is built round the chord loop. The **🎶 Score** tab is for
 start to finish instead: a grand staff with a **treble** part, a **bass** part, and a **chord lane**
 on the bass clef.
 
-- **Where things are.** The section tabs, the grids and Play always show. Everything else is in four panels
+- **Where things are.** The section tabs, the grids and Play always show. Everything else is in five panels
   that open and close: **🗂 Song structure** (choose a structure, add, move or remove a section, MIDI),
   **📐 Shape** (add bars, length, bar tools, how many bars show, octaves, time, grid, key and mode),
-  **✨ Create melody** and **✨ Create bassline** (suggestions, Draw and Move, Variation, Check, Duel, sound;
-  the chord palette is with the bassline).
+  **✨ Create melody** and **✨ Create bassline** (suggestions, Draw and Move, Variation, Check, Duel, sound),
+  and **🎹 Place chords** (the chord palette, fill, style, sound). The Create panels say which bars they will
+  change: the open section, unless you pick others under **Write to** or **Work on**.
 - **Repeating a bar.** Under each bar, **🔁 Repeat** copies it over the next one or more bars, or to the end
   of the section, in that part only. If the section is too short it grows. **↶** at the start of the row
   undoes the last change.

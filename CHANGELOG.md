@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- **Score tab layout.** **🗂 Song structure** sits above the section tabs, chords have a panel of their own, and
+  the Create panels name what they will change — *Create melody for Verse 1* — which is the open section
+  unless you choose otherwise.
 - **A tidier Score tab.** What shows is the section tabs, the grids and Play. The rest is in four labelled
   panels: **🗂 Song structure**, **📐 Shape** (bars, length, octaves, time, grid, key), **✨ Create melody**
   and **✨ Create bassline** (suggestions, Draw and Move, Variation, Check, Duel, sound).

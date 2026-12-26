@@ -782,7 +782,7 @@ export default function ProgressionWheel() {
   const [scoreChord, setScoreChord] = useState("");   // the chord-lane token being placed
   const [scoreChrom, setScoreChrom] = useState(false); // show every semitone, not just the key's
   const [scoreStaff, setScoreStaff] = useState(true);
-  const [scoreFold, setScoreFold] = useState({});      // which of the tab's panels are open: song, shape, treble, bass
+  const [scoreFold, setScoreFold] = useState({});      // which of the tab's panels are open: song, shape, treble, chords, bass
   const [scoreTones, setScoreTones] = useState(true);  // light up the current chord's notes on the bass grid
   const [scoreLoop, setScoreLoop] = useState(false);
   const [scorePos, setScorePos] = useState(-1);       // the playhead, in columns from the top
@@ -792,7 +792,7 @@ export default function ProgressionWheel() {
   const scoreLoopRef = useRef({ on: false, to: 0, sec: null }); scoreLoopRef.current = { on: scoreLoop, to: scoreLoopTo, sec: scoreSec };
   const scoreFollow = useRef(true);                   // the view goes with the playhead until you turn to another page yourself
   const [scoreSug, setScoreSug] = useState({ mel: MELODY_PATTERNS[0].id, rhythm: "straight", start: 0,
-    bass: SCORE_BASSLINES[0].id, where: "view" });      // the suggestion panels' picks, and which bars the melody tools act on
+    bass: SCORE_BASSLINES[0].id, where: "sec" });      // the suggestion panels' picks, and which bars the melody tools act on
   const [openSecs, setOpenSecs] = useState({});             // which section melody grids are open
   const [melTab, setMelTab] = useState({});                 // per-section: "write" | "suggest"
   // whether the ✦ Variation panel (Vary/Decorate/Rearrange/Shuffle/Reshape/Syncopate) is open,
@@ -3324,7 +3324,7 @@ export default function ProgressionWheel() {
     if (at >= 0) cell.splice(at, 1); else cell.push(semi);
     return { ...sc, [part]: { ...sc[part], bars } };
   });
-  const scorePickNeeded = () => { setScoreFold(v => ({ ...v, bass: true })); setIoNote("Pick a chord from the palette first — then tap the chord lane to place it."); };
+  const scorePickNeeded = () => { setScoreFold(v => ({ ...v, chords: true })); setIoNote("Pick a chord from the palette first — then tap the chord lane to place it."); };
   const scoreTapChord = (bar, col) => {
     if (!scoreChord) { scorePickNeeded(); return; }
     setScore(sc => {
@@ -3441,7 +3441,6 @@ export default function ProgressionWheel() {
   const pickScoreForm = v => {
     if (v === "none") {
       setScore(dropForm); setScoreSec(null); setScoreLoopTo(0);
-      setScoreSug(x => ({ ...x, where: x.where === "sec" ? "view" : x.where }));
       return;
     }
     const f = SCORE_FORMS.find(x => x.id === v);
@@ -3533,7 +3532,7 @@ export default function ProgressionWheel() {
   const scoreRange = () => {
     if (scoreSug.where === "sel" && scoreSel != null && scoreSel < scoreN) return [scoreSel, 1];
     if (scoreSug.where === "all") return [0, scoreN];
-    if (scoreSug.where === "sec" || scoreSug.where === "gaps") return [scoreWin.lo, scoreWin.hi - scoreWin.lo];
+    if ((scoreSug.where === "sec" && scoreSpans.length) || scoreSug.where === "gaps") return [scoreWin.lo, scoreWin.hi - scoreWin.lo];
     return [scoreFrom, scoreTo - scoreFrom];
   };
   const scoreToolKey = part => {
@@ -3572,8 +3571,8 @@ export default function ProgressionWheel() {
     {gaps && <option value="gaps">Empty bars only{scoreOpen ? " in " + scoreOpen.name : ""}</option>}
     <option value="all">The whole score</option>
   </>);
-  // with no section open, "all of the section" is the whole score
-  const scoreWhere = scoreSug.where === "sel" && scoreSel == null ? "view" : scoreSug.where === "sec" && !scoreOpen ? "all" : scoreSug.where;
+  // "all of the section" with none open is the whole song, or, with no sections at all, the bars on screen
+  const scoreWhere = scoreSug.where === "sel" && scoreSel == null ? "view" : scoreSug.where === "sec" && !scoreOpen ? (scoreSpans.length ? "all" : "view") : scoreSug.where;
   const scoreSugPanel = part => {
     const set = patch => setScoreSug(v => ({ ...v, ...patch }));
     const bass = part === "bass", other = bass ? "treble" : "bass";
@@ -3832,7 +3831,13 @@ export default function ProgressionWheel() {
         <button className="mini" disabled={score[lane].oct >= 2} onClick={() => scorePartSet(lane, { oct: score[lane].oct + 1 })}>8va</button>
       </span>
     );
-    /* The tab shows the sections, the grids and Play. Everything else waits in one of four panels, each
+    // which bars the Create tools will change, said on the panel itself; and who else that reaches
+    const scoreTarget = scoreWhere === "sec" ? scoreOpen.name : scoreWhere === "all" ? (scoreSpans.length ? "the whole song" : "the whole score")
+      : scoreWhere === "sel" ? `bar ${scoreSel + 1}` : scoreWhere === "gaps" ? "empty bars" : `bars ${scoreFrom + 1}–${scoreTo}`;
+    const scoreShared = scoreOpen && scoreOpen.linked && scoreWhere !== "all" ? (
+      <p className="arrnote" style={{ margin: "6px 2px 0" }}>{scoreOpen.name} shares its music, so every {SCORE_SECTIONS[scoreOpen.t][0].toLowerCase()} changes with it.</p>
+    ) : null;
+    /* The tab shows the sections, the grids and Play. Everything else waits in one of five panels, each
        named for the job it does; the label says what is set, so it need not be opened to check. */
     const fold = (id, label, note) => (
       <button className={"scfold" + (scoreFold[id] ? " on" : "")} aria-expanded={!!scoreFold[id]}
@@ -3867,18 +3872,6 @@ export default function ProgressionWheel() {
             </label>}
           </div>
         </div>
-        {scoreSpans.length > 0 && (          <div className="sctabs" role="tablist" aria-label="Song sections">
-            <button role="tab" aria-selected={!scoreOpen} className={"sctab" + (!scoreOpen ? " on" : "")}
-              onClick={() => openScoreSec(null)} title="Every section, one after another">Whole song</button>
-            {scoreSpans.map(s => (
-              <button key={s.i} role="tab" aria-selected={scoreSec === s.i}
-                className={"sctab" + (scoreSec === s.i ? " on" : "") + (nowCol >= s.from * scoreC && nowCol < s.to * scoreC ? " now" : "")}
-                style={{ borderTopColor: SEC_COL[s.t] || "#8B94A3" }} onClick={() => openScoreSec(s.i)}
-                ref={scoreSec === s.i ? showSecTab : null}
-                title={`Bars ${s.from + 1}–${s.to}` + (s.linked ? " — shares its music with the others of its kind" : s.own ? " — its own version" : "")}>
-                {s.name}{s.own ? " ✱" : ""}</button>
-            ))}
-          </div>)}
         {fold("song", "🗂 Song structure", scoreSpans.length ? `${scoreSpans.length} sections, ${scoreN} bars` : "verses, choruses and more")}
         {scoreFold.song && <div className="scfoldin">
           <div className="row gridhdr">
@@ -3922,6 +3915,20 @@ export default function ProgressionWheel() {
               title="Download the score as a MIDI file — melody, bass and chords on their own tracks">⬇ MIDI</button>
           </div>
         </div>}
+        {scoreSpans.length > 0 && (
+          <div className="sctabs" role="tablist" aria-label="Song sections">
+            <button role="tab" aria-selected={!scoreOpen} className={"sctab" + (!scoreOpen ? " on" : "")}
+              onClick={() => openScoreSec(null)} title="Every section, one after another">Whole song</button>
+            {scoreSpans.map(s => (
+              <button key={s.i} role="tab" aria-selected={scoreSec === s.i}
+                className={"sctab" + (scoreSec === s.i ? " on" : "") + (nowCol >= s.from * scoreC && nowCol < s.to * scoreC ? " now" : "")}
+                style={{ borderTopColor: SEC_COL[s.t] || "#8B94A3" }} onClick={() => openScoreSec(s.i)}
+                ref={scoreSec === s.i ? showSecTab : null}
+                title={`Bars ${s.from + 1}–${s.to}` + (s.linked ? " — shares its music with the others of its kind" : s.own ? " — its own version" : "")}>
+                {s.name}{s.own ? " ✱" : ""}</button>
+            ))}
+          </div>
+        )}
         {fold("shape", scoreOpen ? `📐 Shape ${scoreOpen.name}` : "📐 Shape section",
           `${spell(tonic, tonic, effMode)} ${MODES[effMode].short} · ${score.beats}/4 · ${scoreOpen ? scoreOpen.n : scoreN} bars${sel != null ? ` · bar ${sel + 1} selected` : ""}`)}
         {scoreFold.shape && <div className="scfoldin">
@@ -4007,16 +4014,17 @@ export default function ProgressionWheel() {
         </div>)}
 
         <div className="scparthdr">𝄞 <b>Melody</b></div>
-        {fold("treble", "✨ Create melody", "suggest, move, vary, check, duel, sound")}
+        {fold("treble", `✨ Create melody for ${scoreTarget}`, "suggest, move, vary, check, duel, sound")}
+        {scoreFold.treble && scoreShared}
         {scoreFold.treble && <div className="row gridhdr">
           {voiceSel("treble")}{mixCtl("treble")}
           <button className="mini" onClick={() => scoreClearLane("treble")} title="Clear every note of the melody">⌫ Clear part</button>
         </div>}
         {partBench("treble")}
 
-        <div className="scparthdr">𝄢 <b>Chords and bassline</b></div>
-        {fold("bass", "✨ Create bassline", "chords, suggest, move, vary, check, duel, sound")}
-        {scoreFold.bass && (<>
+        <div className="scparthdr">🎹 <b>Chords</b></div>
+        {fold("chords", "🎹 Place chords", "chords, fill, style, sound")}
+        {scoreFold.chords && (<>
           <div className="row gridhdr">
             <span className="optlbl">place</span>
             {scorePalette.map(p => (
@@ -4031,7 +4039,6 @@ export default function ProgressionWheel() {
               title="Lay the chord picker's progression along the lane, one chord a bar, from the selected bar (or bar 1) to the end">⤵ Fill with the progression</button>
           </div>
           <div className="row gridhdr">
-            <span className="optlbl">chords:</span>
             {voiceSel("chords")}
             <label className="secopt" title="How a chord plays while it holds">
               <span className="optlbl">style</span>
@@ -4044,9 +4051,12 @@ export default function ProgressionWheel() {
           </div>
         </>)}
         {chordLane}
+
+        <div className="scparthdr">𝄢 <b>Bassline</b></div>
+        {fold("bass", `✨ Create bassline for ${scoreTarget}`, "suggest, move, vary, check, duel, sound")}
         {scoreFold.bass && (<>
+          {scoreShared}
           <div className="row gridhdr">
-            <span className="optlbl">bassline:</span>
             {voiceSel("bass")}{mixCtl("bass")}
             <button className="mini" onClick={() => scoreClearLane("bass")} title="Clear every bass note (the chord lane is kept)">⌫ Clear part</button>
             <button className={"mini" + (scoreTones ? " on" : "")} aria-pressed={scoreTones} onClick={() => setScoreTones(v => !v)}
