@@ -792,7 +792,7 @@ export default function ProgressionWheel() {
   const scoreLoopRef = useRef({ on: false, to: 0, sec: null }); scoreLoopRef.current = { on: scoreLoop, to: scoreLoopTo, sec: scoreSec };
   const scoreFollow = useRef(true);                   // the view goes with the playhead until you turn to another page yourself
   const [scoreSug, setScoreSug] = useState({ mel: MELODY_PATTERNS[0].id, rhythm: "straight", start: 0,
-    bass: SCORE_BASSLINES[0].id, where: "sec" });      // the suggestion panels' picks, and which bars the melody tools act on
+    bass: SCORE_BASSLINES[0].id, bassRhythm: "straight", bassStart: 0, where: "sec" });      // the suggestion panels' picks, and which bars the melody tools act on
   const [openSecs, setOpenSecs] = useState({});             // which section melody grids are open
   const [melTab, setMelTab] = useState({});                 // per-section: "write" | "suggest"
   // whether the ✦ Variation panel (Vary/Decorate/Rearrange/Shuffle/Reshape/Syncopate) is open,
@@ -3545,7 +3545,8 @@ export default function ProgressionWheel() {
   const scoreLoopChords = () => chords.map(c => ({ r: ((c.root - tonic) % 12 + 12) % 12, q: c.quality }));
   /* The melody patterns are the Suggest tab's own, run over the score's chords and laid out across
      its two octaves; the basslines are the score's, because a written left hand has to follow a
-     chord that changes mid-bar. Both write only over the bars asked for, as one step to undo. */
+     chord that changes mid-bar. The bass can be given any of the melody patterns too, for when it is
+     the bass that has the tune. Both write only over the bars asked for, as one step to undo. */
   const scoreSugWrite = part => {
     const { where } = scoreSug, bass = part === "bass";
     const [from, count] = scoreRange();
@@ -3554,9 +3555,9 @@ export default function ProgressionWheel() {
     let bars;
     if (bass && !pat) bars = suggestBassline(score, scoreSug.bass, from, count, scaleSemis, loop);
     else {
-      const spots = rhythmSpots(scoreSug.rhythm, scoreC, score.sub, score.beats);
+      const spots = rhythmSpots(bass ? scoreSug.bassRhythm : scoreSug.rhythm, scoreC, score.sub, score.beats);
       const heard = scoreChordMap(score, loop).slice(from, from + count).map(bar => bar.find(Boolean));
-      bars = melodyToScore(pat.gen({ nBars: count, B: scoreC, sub: score.sub, start: scoreSug.start % scaleSemis.length,
+      bars = melodyToScore(pat.gen({ nBars: count, B: scoreC, sub: score.sub, start: (bass ? scoreSug.bassStart : scoreSug.start) % scaleSemis.length,
         cols: spots.map(x => x.c), lens: spots.map(x => x.len),
         against: scoreSteps(score[bass ? "treble" : "bass"].bars.slice(from, from + count), scaleSemis),
         chordDegs: heard.map(ch => { const i = ch ? scaleSemis.indexOf(ch.r) : -1; return i >= 0 ? i : null; }) }), scaleSemis);
@@ -3579,9 +3580,11 @@ export default function ProgressionWheel() {
     const counters = MELODY_PATTERNS.filter(p => p.needs === "lead");
     // the one-octave bass patterns are left to the bass part, which has basslines of its own
     const pats = MELODY_PATTERNS.filter(p => !p.needs && !p.id.startsWith("bass"));
-    const cur = (bass ? [...SCORE_BASSLINES, ...counters] : [...pats, ...counters]).find(p => p.id === (bass ? scoreSug.bass : scoreSug.mel));
+    const cur = (bass ? [...SCORE_BASSLINES, ...pats, ...counters] : [...pats, ...counters]).find(p => p.id === (bass ? scoreSug.bass : scoreSug.mel));
     const [from, count] = scoreRange();
     const answers = !!(cur && cur.needs);
+    // a melody pattern, in either part, takes a rhythm and a first note; a bassline has its own
+    const tune = !!cur && !answers && pats.includes(cur), rk = bass ? "bassRhythm" : "rhythm", sk = bass ? "bassStart" : "start";
     const stuck = answers && !scoreSteps(score[other].bars.slice(from, from + count), scaleSemis).some(b => b.some(c => c.length));
     const counterOpts = <optgroup label={bass ? "Answering the melody" : "Answering the bassline"}>
       {counters.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>;
@@ -3592,18 +3595,20 @@ export default function ProgressionWheel() {
             <span className="keytag">{bass ? "Bassline" : "Melody pattern"}</span>
             {bass
               ? <select value={scoreSug.bass} onChange={e => set({ bass: e.target.value })}>
-                  {SCORE_BASSLINES.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}{counterOpts}</select>
+                  <optgroup label="Classic basslines">{SCORE_BASSLINES.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>
+                  <optgroup label="Melodies: the bass has the tune">{pats.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>
+                  {counterOpts}</select>
               : <select value={scoreSug.mel} onChange={e => set({ mel: e.target.value })}>
                   {pats.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}{counterOpts}</select>}
           </div>
-          {!bass && !answers && <div className="selwrap" style={{ minWidth: 130 }}>
+          {tune && <div className="selwrap" style={{ minWidth: 130 }}>
             <span className="keytag">Rhythm</span>
-            <select value={scoreSug.rhythm} onChange={e => set({ rhythm: e.target.value })}>
+            <select value={scoreSug[rk]} onChange={e => set({ [rk]: e.target.value })}>
               {RHYTHMS.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
           </div>}
-          {!bass && !answers && <div className="selwrap" style={{ minWidth: 110 }}>
+          {tune && <div className="selwrap" style={{ minWidth: 110 }}>
             <span className="keytag">Start note</span>
-            <select value={scoreSug.start} onChange={e => set({ start: +e.target.value })}>
+            <select value={scoreSug[sk]} onChange={e => set({ [sk]: +e.target.value })}>
               {scaleSemis.map((s, i) => <option key={i} value={i}>{spell((tonic + s) % 12, tonic, effMode)} · degree {i + 1}</option>)}</select>
           </div>}
           <div className="selwrap" style={{ minWidth: 150 }}>
@@ -3616,6 +3621,8 @@ export default function ProgressionWheel() {
           ? <p className="arrnote" style={{ marginTop: 3, color: "#E9B3AB" }}>This one is written against the {bass ? "melody" : "bassline"}, and there are no notes there yet in those bars.</p>
           : <p className="arrnote" style={{ marginTop: 3 }}>Follows the chord lane; bars with no chord follow your progression.
               {scoreWhere === "gaps" ? "" : " Replaces what is in those bars; ↶ brings it back."}</p>}
+        {bass && tune && <p className="arrnote" style={{ marginTop: 3 }}>With the tune in the bass, leave it room: keep the melody
+          sparse, or pick one under "Answering the bassline" in Create melody.</p>}
         <div className="row" style={{ gap: 6, marginTop: 8 }}>
           <button className="btn" disabled={stuck} onClick={() => scoreSugWrite(part)}>Write to grid</button>
         </div>

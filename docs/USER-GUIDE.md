@@ -162,8 +162,9 @@ on the bass clef.
   left where it is. On a phone, swipe along the bar numbers to scroll while in Move.
 - **Suggestions.** **✨ Suggest melody** offers the melody patterns, rhythms and start notes of the
   Suggest tab, written over the score's chords in the current key. **✨ Suggest bassline** offers
-  eight left-hand lines that follow the chords, including one that changes mid-bar. Either part can
-  also be written as an answer to the other. Each writes to the
+  eight left-hand lines that follow the chords, including one that changes mid-bar. The bass can also
+  take any of the melody patterns, for when it has the tune, and either part can be written as an answer
+  to the other. Each writes to the
   bars on screen, the selected bar, only the empty bars, or the whole score. Bars with no chord in
   the lane follow the chord picker's progression. A bass note follows its chord, so a borrowed chord
   brings its own root with it.
