@@ -191,7 +191,7 @@ on the bass clef.
   at the end.
 - **Time and grid.** The score has its own time signature (2/4 to 6/4) and an eighth or sixteenth
   grid. Changing either keeps every note on its beat.
-- **Sound.** Each part has its own instrument, octave (**8vb / 8va**), level and mute. A muted part
+- **Sound.** Each part has its own instrument, octave (**▼ Octave / ▲ Octave**), level and mute. A muted part
   stays written and drops out of the sound, the staff and the MIDI file.
 - **Playing.** **▶ From the top**, or select a bar and **▶ From bar N**; the transport's Play and the
   space bar do the same on this tab, at the song's tempo. **🔁 Loop** goes back round to where it
