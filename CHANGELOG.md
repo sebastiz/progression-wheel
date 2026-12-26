@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Melody and bassline on one phone screen.** The Score tab's grids now sit together below the panels, with
+  the chords between them, and their rows shrink to fit the height of the screen. On a phone the play bar
+  is a single line on this tab; Tap and A/B are on the others.
+- **Note names stay put.** On every grid, the names at the left no longer slide off as you scroll across.
 - **Note length on the Score tab.** The melody and the bassline can each be played as drawn, short and
   bouncy, light, smooth, left to ring, or with a groove, without changing the notes. It is heard straight
   away, saves with the song, and goes into the MIDI file.

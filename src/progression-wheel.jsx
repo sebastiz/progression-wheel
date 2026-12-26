@@ -3678,7 +3678,7 @@ export default function ProgressionWheel() {
       return melodyWorkbench(d, secAt(key), L, {
         tabKey: tk, part: part === "bass" ? "Bass" : "Treble",
         suggestName: part === "bass" ? "✨ Suggest bassline" : "✨ Suggest melody",
-        folded: !scoreFold[part], suggest: scoreSugPanel(part), grid: partGrid(part, key),
+        suggest: scoreSugPanel(part), grid: <></>,   // the grids stand together below the panels
         range: (melTab[tk] || "write") === "suggest" ? null : (
           <label className="secopt" style={{ flex: "0 0 auto" }}
             title={busy ? "The duel keeps these bars until it is over" : "Which bars Variation, Check, Duel and Move work on"}>
@@ -3715,10 +3715,7 @@ export default function ProgressionWheel() {
         })}
       </div>
     );
-    const partGrid = (part, key) => {
-      const at = scoreAt(key), L = SCORE_PARTS.indexOf(part);
-      // a cell as the Move tools know it: its column within the bars being worked on, and its scale step
-      const relOf = (bar, col) => (bar >= at.from && bar < at.from + at.count ? (bar - at.from) * scoreC + col : -1);
+    const partRows = part => {
       const used = new Set(score[part].bars.flat().flat());
       /* The bass follows one chord at a time, so its grid shows which notes that is, column by column:
          0 for the root, 1 for the chord's other notes. It reads the same chords as ✨ Suggest bassline —
@@ -3727,12 +3724,19 @@ export default function ProgressionWheel() {
         .map(ch => ch && new Map(chordIvs(ch.q).map((iv, k) => [(ch.r + iv) % 12, k ? 1 : 0]))) : null;
       const rows = [...Array(SCORE_ROWS).keys()].reverse()
         .filter(s => scoreChrom || scaleSemis.includes(s % 12) || used.has(s) || (tones && tones.some(t => t && t.has(s % 12))));
+      return { rows, tones };
+    };
+    const partGrid = (part, key) => {
+      const at = scoreAt(key), L = SCORE_PARTS.indexOf(part);
+      // a cell as the Move tools know it: its column within the bars being worked on, and its scale step
+      const relOf = (bar, col) => (bar >= at.from && bar < at.from + at.count ? (bar - at.from) * scoreC + col : -1);
+      const { rows, tones } = partRows(part);
       const ink = part === "treble" ? LAYER_INK[0] : LAYER_INK[3];
       return (
         <div className={"mscroll" + (melMove ? " mvmode" : "")} data-sync="score" onScroll={syncScroll}
           // eight bars never fit a phone: in Move the cells take the finger, the bar numbers still scroll
           style={melMove ? { touchAction: "pan-x pan-y" } : null}>
-          {barHeader}
+          {part === "treble" && barHeader}
           {rows.map(semi => {
             const midi = partMidi(score, part, tonic, semi);
             const inKey = scaleSemis.includes(semi % 12);
@@ -4024,7 +4028,6 @@ export default function ProgressionWheel() {
           <button className="mini" disabled={to >= scoreWin.hi} onClick={() => scorePage(from + scoreView.len)}>▶</button>
         </div>)}
 
-        <div className="scparthdr">𝄞 <b>Melody</b></div>
         {fold("treble", `✨ Create melody for ${scoreTarget}`, "suggest, vary, octave, note length, sound")}
         {scoreFold.treble && scoreShared}
         {scoreFold.treble && <div className="row gridhdr">
@@ -4032,9 +4035,7 @@ export default function ProgressionWheel() {
           <button className="mini" onClick={() => scoreClearLane("treble")} title="Clear every note of the melody">⌫ Clear part</button>
         </div>}
         {scoreFold.treble && feelCtl("treble")}
-        {partBench("treble")}
-
-        <div className="scparthdr">🎹 <b>Chords</b></div>
+        {scoreFold.treble && partBench("treble")}
         {fold("chords", "🎹 Place chords", "chords, fill, style, sound")}
         {scoreFold.chords && (<>
           <div className="row gridhdr">
@@ -4062,9 +4063,6 @@ export default function ProgressionWheel() {
             <button className="mini" onClick={() => scoreClearLane("chords")} title="Clear the whole chord lane">⌫ Clear chords</button>
           </div>
         </>)}
-        {chordLane}
-
-        <div className="scparthdr">𝄢 <b>Bassline</b></div>
         {fold("bass", `✨ Create bassline for ${scoreTarget}`, "suggest, vary, octave, note length, sound")}
         {scoreFold.bass && (<>
           {scoreShared}
@@ -4079,8 +4077,18 @@ export default function ProgressionWheel() {
             <span className="mcell croot" /> <span className="gridname">root, the safest note</span>
             <span className="mcell ctone" /> <span className="gridname">the chord's other notes</span>
           </div>}
+          {partBench("bass")}
         </>)}
-        {partBench("bass")}
+
+        {/* Melody, chords and bass, one under the other and small enough to be on a phone's screen at
+            once: the rows share whatever height is left when everything else has had its own. */}
+        <div className="scgrids" style={{ "--rows": partRows("treble").rows.length + partRows("bass").rows.length }}>
+          <div className="scparthdr">𝄞 <b>Melody</b></div>
+          {partGrid("treble", scoreToolKey("treble"))}
+          {chordLane}
+          <div className="scparthdr">𝄢 <b>Bassline</b></div>
+          {partGrid("bass", scoreToolKey("bass"))}
+        </div>
 
         {scoreStaff && <div className="scorewrap" style={{ marginTop: 12 }}>
           <NotationScore measures={scoreOpen ? scoreStaffMeasures.slice(scoreWin.lo, scoreWin.hi) : scoreStaffMeasures} instr="piano" meloBeats={scoreC} sub={score.sub} />
@@ -7911,7 +7919,6 @@ export default function ProgressionWheel() {
   /* `view` is what the Score tab puts in place of a section's own pieces: its two-octave `grid`, its
      `suggest` panel, the `range` menu saying which bars the tools act on, and the part's name. */
   const melodyWorkbench = (d, sec, secL, view = {}) => {
-    if (view.folded) return view.grid;
     const partName = view.part || LAYER_NAMES[secL];
     const tabKey = view.tabKey || d.key;
     const tab = melTab[tabKey] || "write";
@@ -10594,7 +10601,22 @@ export default function ProgressionWheel() {
         .scfoldnote { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; font-size:var(--fs-sm); color:var(--muted); }
         .scfoldin { padding:2px 10px 8px; border-left:2px solid var(--line-2); margin:0 0 4px 6px; }
         .scfoldin .secopt, .scfoldin .secopt select { min-width:0; max-width:100%; }
-        .scparthdr { margin:16px 0 0; font-size:var(--fs-lg); color:var(--ink); }
+        .scgrids { --cell:clamp(10px, calc((100svh - 202px) / var(--rows) - 2px), 20px); margin-top:10px; }
+        .scgrids .scparthdr { margin:0; font-size:var(--fs-sm); line-height:14px; color:var(--ink); }
+        .scgrids .mline { margin-top:2px; }
+        .scgrids .mscroll { padding-bottom:2px; }
+        .scgrids .mcell:not(.scell) { height:var(--cell); box-sizing:border-box; }
+        .scgrids .mnote { font-size:var(--fs-xs); line-height:var(--cell); height:var(--cell); overflow:hidden; box-sizing:content-box; padding-top:1px; padding-bottom:1px; margin:-1px 0; }
+        .scgrids .mline > span:first-child.mnote:has(+ .scell) { height:20px; line-height:20px; }
+        .scgrids .screp select, .scgrids .screp .mini { min-height:26px; height:26px; }
+        /* on a phone the Score tab's transport is one line, so the grids get the height */
+        @media (max-width:640px) {
+          .toptransport.slim { flex-wrap:nowrap; gap:6px; padding:6px 8px; }
+          .toptransport.slim .tplabel, .toptransport.slim .slimoff { display:none; }
+          .toptransport.slim .playbtn { padding:8px 14px; white-space:nowrap; }
+          .toptransport.slim .bpmval { white-space:nowrap; }
+          .toptransport.slim .row { flex-wrap:nowrap; }
+        }
         .screp select { min-width:0; width:100%; min-height:32px; margin-top:2px; padding:2px 4px; font-family:inherit; font-size:var(--fs-sm); cursor:pointer;
           color:var(--ink); background:var(--bg); border:1px solid var(--line-2); border-radius:var(--r-sm); }
         .screp select:disabled { opacity:.35; cursor:default; }
@@ -10617,6 +10639,9 @@ export default function ProgressionWheel() {
           padding:7px 8px; border:1px solid var(--line-2); border-radius:var(--r-md); background:var(--surface-2); }
         .melmodebar .rlbl { font-size:var(--fs-md); color:var(--muted); margin:0 2px; }
         .mscroll { overflow-x:auto; padding-bottom:4px; }
+        /* a row is as wide as its cells, not as the screen: a pinned note name can only travel to the
+           end of its own row, and used to slide away with the second bar */
+        .mscroll .mline { min-width:min-content; }
         /* The row labels live inside the scroller, so a section wider than the panel used to scroll
            its own legend away — nine drum rows of unlabelled cells. Pinning the gutter keeps
            "Snare" beside the snare wherever you have scrolled to. */
@@ -10751,7 +10776,7 @@ export default function ProgressionWheel() {
           {" "}<a href="transcribe.html" style={{ color:GOLD, textDecoration:"none", whiteSpace:"nowrap" }}>🎤 Hum a tune →</a></p>
 
         {/* top transport — always-reachable Play */}
-        <div className="toptransport">
+        <div className={"toptransport" + (tab === "score" ? " slim" : "")}>
           <button className={"playbtn" + (playing ? " on" : "")}
             title={tab === "sketch" ? "Play or stop the groove loop (space bar) — the Sketch tab plays its groove, not the song"
               : tab === "session" ? "Start or stop the Session transport (space bar) — launches whatever clips are armed, not the song"
@@ -10764,7 +10789,7 @@ export default function ProgressionWheel() {
             <button className="mini" onClick={() => nudgeBpm(-5)} title="Slower (⇧[)">−5</button>
             <span className="bpmval">{effBpm} bpm</span>
             <button className="mini" onClick={() => nudgeBpm(5)} title="Faster (⇧])">+5</button>
-            <button className="mini" onClick={tapTempo}
+            <button className="mini slimoff" onClick={tapTempo}
               title="Tap this in time with the music you have in your head and it will take the tempo from you">
               👆 Tap{tapN > 1 ? ` ${tapN}` : ""}</button>
           </div>
@@ -10774,7 +10799,7 @@ export default function ProgressionWheel() {
           {/* undo, redo and A/B act on the whole song, so they belong beside the transport rather
               than inside whichever tab happens to be open */}
           <div className="row" style={{ gap:6, marginLeft:"auto" }}>
-            <button className={"mini" + (abStash ? " mixon" : "")} onClick={swapAB}
+            <button className={"mini slimoff" + (abStash ? " mixon" : "")} onClick={swapAB}
               title={abStash
                 ? `You are on ${abSlot} — tap to hear the other one. Nothing is lost either way.`
                 : "Take this sketch in two directions: B starts as a copy, and this swaps between them"}>
