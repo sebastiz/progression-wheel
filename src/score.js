@@ -338,6 +338,37 @@ function partNotes(bars) {
   }));
   return out;
 }
+/* ---- how a part is played ----
+   The grid says which notes and where; the feel says how long each is held. It is a way of playing,
+   not an edit: the notes, the stave and every tool see what was drawn, and "As drawn" is always one
+   tap back. `cols` is the length in columns; `extra` is seconds on top, for running into the next. */
+const NOTE_FEELS = [
+  { id: "written", name: "As drawn", desc: "Each note lasts exactly as long as you drew it." },
+  { id: "short", name: "Short and bouncy", desc: "Under half length, with air after every note. Playful and dancey (staccato)." },
+  { id: "light", name: "Light", desc: "A little shorter than drawn, so each note is separate without being clipped." },
+  { id: "smooth", name: "Smooth", desc: "Every note melts into the next. Singing, gentle (legato)." },
+  { id: "ring", name: "Let it ring", desc: "Each note carries on until the next one starts, filling the gaps. Dreamy, like holding the pedal." },
+  { id: "groove", name: "Groove", desc: "Full notes on the beat, short ones in between. Gives a plain line some bounce." },
+];
+function feelLength(sc, part, nt, next) {
+  const feel = sc[part].feel || "written", joined = next === nt.col + nt.dur;
+  const drawn = { cols: nt.dur, extra: joined ? 0.12 : 0.05 };
+  if (feel === "short") return { cols: nt.dur * 0.45, extra: 0 };
+  if (feel === "light") return { cols: nt.dur * 0.72, extra: 0 };
+  if (feel === "smooth") return { cols: nt.dur, extra: 0.3 };
+  if (feel === "ring") return { cols: Math.max(nt.dur, Math.min((next == null ? Infinity : next) - nt.col, 2 * scoreCols(sc))), extra: 0.15 };
+  if (feel === "groove" && nt.col % sc.sub) return { cols: nt.dur * 0.4, extra: 0 };
+  return drawn;
+}
+// a part's notes with the length each is played for; the next onset is of any pitch
+function playedNotes(sc, part) {
+  const notes = partNotes(sc[part].bars), onsets = [...new Set(notes.map(n => n.col))];
+  let k = 0;
+  return notes.map(nt => {
+    while (k < onsets.length && onsets[k] <= nt.col) k++;
+    return { ...nt, ...feelLength(sc, part, nt, onsets[k]) };
+  });
+}
 const parseChordTok = tok => {
   if (!tok || tok === "x") return null;
   const [r, q] = tok.split(":");
@@ -557,7 +588,8 @@ const unpackNotes = (c, n, cols) => {
   }
   return out;
 };
-const packPart = p => ({ c: packNotes(p.bars), i: p.instr, o: p.oct || 0, v: p.vol == null ? 1 : p.vol, m: p.mute ? 1 : 0 });
+const packPart = p => ({ c: packNotes(p.bars), i: p.instr, o: p.oct || 0, v: p.vol == null ? 1 : p.vol, m: p.mute ? 1 : 0,
+  ...(p.feel && p.feel !== "written" ? { f: p.feel } : {}) });
 function packScore(sc) {
   if (!sc) return null;
   const p = packScoreRaw(sc);
@@ -580,7 +612,8 @@ function unpackScore(p) {
   const n = Math.max(1, Math.min(SCORE_MAX_BARS, p.n | 0));
   const base = newScore(beats, sub, n);
   const part = (q, dflt) => !q ? dflt : {
-    bars: unpackNotes(q.c, n, cols), instr: q.i || dflt.instr, oct: q.o || 0, vol: q.v == null ? 1 : q.v, mute: !!q.m };
+    bars: unpackNotes(q.c, n, cols), instr: q.i || dflt.instr, oct: q.o || 0, vol: q.v == null ? 1 : q.v, mute: !!q.m,
+    ...(NOTE_FEELS.some(f => f.id === q.f) ? { feel: q.f } : {}) };
   const h = p.h || {};
   const chordBars = Array.from({ length: n }, (_, bi) => {
     const row = String((h.c || [])[bi] || "").split(".");
@@ -614,7 +647,13 @@ function scoreMidiParts(sc, tonic) {
       if (ev.arp != null && ev.arp !== j) return;
       notes.push({ t: ev.col / sc.sub, dur: ev.dur / sc.sub, note, vel: 72 });
     });
-  return { treble: colsOf("treble"), bass: colsOf("bass"), chordNotes: notes };
+  // the length each note is played for, looked up by where it starts
+  const lensOf = part => {
+    if ((sc[part].feel || "written") === "written") return null;
+    const at = new Map(playedNotes(sc, part).map(nt => [nt.col + ":" + partMidi(sc, part, tonic, nt.semi), nt.cols]));
+    return (col, note) => at.get(col + ":" + note);
+  };
+  return { treble: colsOf("treble"), bass: colsOf("bass"), trebleLen: lensOf("treble"), bassLen: lensOf("bass"), chordNotes: notes };
 }
 /* Where a held chord actually sounds, per its style: one hit for the whole span, a hit on every
    beat, or one chord tone a column, walking up and down the stack (arp: the index of the tone). */
@@ -640,4 +679,4 @@ function chordHits(sc, ch) {
   return out;
 }
 
-export { SCORE_ADD_SECTIONS, SCORE_FORMS, SCORE_SECTIONS, addSection, applyForm, dropForm, formOf, formSpans, moveSection, ownSection, removeSection, resizeSection, sectionOp, syncForm, SCORE_BASSLINES, SCORE_BEATS, SCORE_STEPS, SCORE_CHORD_STYLES, SCORE_MAX_BARS, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, blankScoreBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, packScore, parseChordTok, partBase, partMidi, partNotes, removeBars, repeatBar, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreSteps, scoreWritten, setScoreMeter, stepsToScore, suggestBassline, unpackScore, writeScoreBars };
+export { SCORE_ADD_SECTIONS, SCORE_FORMS, SCORE_SECTIONS, addSection, applyForm, dropForm, formOf, formSpans, moveSection, ownSection, removeSection, resizeSection, sectionOp, syncForm, SCORE_BASSLINES, SCORE_BEATS, SCORE_STEPS, SCORE_CHORD_STYLES, SCORE_MAX_BARS, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, blankScoreBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, packScore, parseChordTok, partBase, partMidi, partNotes, playedNotes, NOTE_FEELS, removeBars, repeatBar, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreSteps, scoreWritten, setScoreMeter, stepsToScore, suggestBassline, unpackScore, writeScoreBars };

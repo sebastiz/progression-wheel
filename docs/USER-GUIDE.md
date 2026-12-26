@@ -132,11 +132,15 @@ The rest of the app is built round the chord loop. The **🎶 Score** tab is for
 start to finish instead: a grand staff with a **treble** part, a **bass** part, and a **chord lane**
 on the bass clef.
 
-- **Where things are.** The section tabs, the grids and Play always show. Everything else is in four panels
+- **Where things are.** The section tabs, the grids and Play always show. Everything else is in five panels
   that open and close: **🗂 Song structure** (choose a structure, add, move or remove a section, MIDI),
-  **📐 Shape** (add bars, length, bar tools, how many bars show, octaves, time, grid, key and mode),
-  **✨ Create melody** and **✨ Create bassline** (suggestions, Draw and Move, Variation, Check, Duel, sound;
-  the chord palette is with the bassline).
+  **📐 Shape** (add bars, length, bar tools, how many bars show, time, grid, key and mode),
+  **✨ Create melody** and **✨ Create bassline** (suggestions, Draw and Move, Variation, Check, Duel, octave, note length, sound),
+  and **🎹 Place chords** (the chord palette, fill, style, sound). The Create panels say which bars they will
+  change: the open section, unless you pick others under **Write to** or **Work on**.
+- **Note length.** In each Create panel, **note length** sets how the part is played: as drawn, short and
+  bouncy, light, smooth, let it ring, or groove (full notes on the beat, short ones between). It covers
+  the whole part and changes only the sound and the MIDI file; the notes on the grid stay as drawn.
 - **Repeating a bar.** Under each bar, **🔁 Repeat** copies it over the next one or more bars, or to the end
   of the section, in that part only. If the section is too short it grows. **↶** at the start of the row
   undoes the last change.
@@ -187,7 +191,7 @@ on the bass clef.
   at the end.
 - **Time and grid.** The score has its own time signature (2/4 to 6/4) and an eighth or sixteenth
   grid. Changing either keeps every note on its beat.
-- **Sound.** Each part has its own instrument, octave (**8vb / 8va**), level and mute. A muted part
+- **Sound.** Each part has its own instrument, octave (**▼ Octave / ▲ Octave**), level and mute. A muted part
   stays written and drops out of the sound, the staff and the MIDI file.
 - **Playing.** **▶ From the top**, or select a bar and **▶ From bar N**; the transport's Play and the
   space bar do the same on this tab, at the song's tempo. **🔁 Loop** goes back round to where it

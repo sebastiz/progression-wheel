@@ -160,7 +160,7 @@ function midiBytes(bpm, beatsPerBar, bars, drumPat, melParts, kit, sub = 2, chor
     .map((pat, i) => buildKitTrack(pat, "Percussion " + (NAMES[i + 1] || (i + 2)), percNoteMap, percVel, null))
     .filter(Boolean);
   // build one melody track from its grid columns; each layer gets its own channel
-  const buildMelo = (cols, chOn, chOff, gain = 1) => {
+  const buildMelo = (cols, chOn, chOff, gain = 1, lenOf = null) => {
     const colsPerBar = Math.max(1, beatsPerBar * sub);
     const arr = []; let has = false;
     if (cols && cols.length) {
@@ -173,7 +173,9 @@ function midiBytes(bpm, beatsPerBar, bars, drumPat, melParts, kit, sub = 2, chor
         while (i + run < N && at(i + run, note)) run++;
         evs.push({ t: i * EI, on: 1, note, vel: Math.max(1, Math.min(127,
           Math.round(96 * gain * accentAt(i % colsPerBar, sub)))) });
-        evs.push({ t: (i + run) * EI, on: 0, note });
+        // a part played shorter or longer than it is written says so itself
+        const len = (lenOf && lenOf(i, note)) || run;
+        evs.push({ t: Math.round((i + len) * EI), on: 0, note });
       }
       has = evs.length > 0;
       evs.sort((a, b) => a.t - b.t || a.on - b.on);               // note-offs before note-ons at a tick
@@ -188,7 +190,7 @@ function midiBytes(bpm, beatsPerBar, bars, drumPat, melParts, kit, sub = 2, chor
   const mels = (melParts || []).map((part, p) => {
     const ch = chanFor(p) & 0x0f;
     const cols = part && part.cols !== undefined ? part.cols : part;      // a bare column list still works
-    const m = buildMelo(cols, 0x90 | ch, 0x80 | ch, (part && part.gain) == null ? 1 : part.gain);
+    const m = buildMelo(cols, 0x90 | ch, 0x80 | ch, (part && part.gain) == null ? 1 : part.gain, part && part.lenOf);
     if (!m.has) return m;
     // name the track and voice it, so a DAW opens the arrangement already assigned
     const label = [...((part && part.name) || ("Part " + (NAMES[p] || p + 1)))].map(c => c.charCodeAt(0));
