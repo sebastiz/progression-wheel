@@ -4463,6 +4463,14 @@ console.log(`drum patterns: ${drum16} at sixteenths`);
     if (M.tonicNear(6, 7) !== 0 || M.tonicNear(12, 15) !== 14 || M.tonicNear(3, 15) !== 0) problems.push("tonicNear picked the wrong tonic");
     console.log(`score: ${ran} melody-tool edits over two octaves, all in key`);
   }
+  // repeating a bar: that part only, over the bars after it, growing the score only when it has to
+  {
+    const w = S.newScore(4, 2, 4); w.treble.bars[1][0].push(4); w.treble.bars[2][3].push(9); w.bass.bars[2][0].push(7);
+    const a = S.repeatBar(w, "treble", 1, 2), b = S.repeatBar(w, "treble", 1, 4);
+    if (S.scoreBars(a) !== 4 || [2, 3].some(i => JSON.stringify(a.treble.bars[i]) !== JSON.stringify(w.treble.bars[1]))) problems.push("score: a repeated bar should fill the bars after it");
+    if (a.bass.bars[2][0][0] !== 7 || a.treble.bars[0].flat().length) problems.push("score: repeating a bar touched something else");
+    if (S.scoreBars(b) !== 6 || b.treble.bars[5][0][0] !== 4) problems.push("score: repeating past the end should add bars");
+  }
   // the loop turns back after the last thing placed, not after a chord's ring or a stop left by ＋ bars
   {
     const w = S.newScore(4, 2, 8);

@@ -365,6 +365,15 @@ function chordVoicing(r, q, tonic) {
   return chordIvs(q).map(iv => root + iv);
 }
 
+/* One bar of one part, said again: copied over the `times` bars after it, adding bars at the end when
+   there are not that many. The other parts keep what they have. */
+function repeatBar(sc, part, at, times) {
+  const short = at + 1 + times - scoreBars(sc);
+  const out = short > 0 ? addBars(sc, short) : sc;
+  if (scoreBars(out) < at + 1 + times) return sc;
+  return { ...out, [part]: { ...out[part], bars: out[part].bars.map((b, i) =>
+    i > at && i <= at + times ? sc[part].bars[at].map(c => [...c]) : b) } };
+}
 /* ---- how much of the score is written ----
    Bars from the top to the last one with anything placed in it — what 🔁 Loop goes round when it is
    not told where to turn back, so the empty bars waiting at the end are not played as silence. A
@@ -631,4 +640,4 @@ function chordHits(sc, ch) {
   return out;
 }
 
-export { SCORE_ADD_SECTIONS, SCORE_FORMS, SCORE_SECTIONS, addSection, applyForm, dropForm, formOf, formSpans, moveSection, ownSection, removeSection, resizeSection, sectionOp, syncForm, SCORE_BASSLINES, SCORE_BEATS, SCORE_STEPS, SCORE_CHORD_STYLES, SCORE_MAX_BARS, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, blankScoreBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, packScore, parseChordTok, partBase, partMidi, partNotes, removeBars, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreSteps, scoreWritten, setScoreMeter, stepsToScore, suggestBassline, unpackScore, writeScoreBars };
+export { SCORE_ADD_SECTIONS, SCORE_FORMS, SCORE_SECTIONS, addSection, applyForm, dropForm, formOf, formSpans, moveSection, ownSection, removeSection, resizeSection, sectionOp, syncForm, SCORE_BASSLINES, SCORE_BEATS, SCORE_STEPS, SCORE_CHORD_STYLES, SCORE_MAX_BARS, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, blankScoreBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, packScore, parseChordTok, partBase, partMidi, partNotes, removeBars, repeatBar, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreSteps, scoreWritten, setScoreMeter, stepsToScore, suggestBassline, unpackScore, writeScoreBars };
