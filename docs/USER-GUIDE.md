@@ -143,7 +143,11 @@ on the bass clef.
 - **Note length.** In each Create panel, **note length** sets how the part is played: as drawn, short and
   bouncy, light, smooth, let it ring, or groove (full notes on the beat, short ones between). It covers
   the whole part and changes only the sound and the MIDI file; the notes on the grid stay as drawn.
-- **Repeating a bar.** Under each bar, **🔁 Repeat** copies it over the next one or more bars, or to the end
+- **Under each bar.** **✋** takes hold of the bar's notes: drag them, or use the arrows that appear, then
+  **✓ Done moving**. **⧉** copies the bar and **📋** replaces another bar with it, in either part and any
+  section, as often as you like. **▼8 / ▲8** move just that bar by an octave; the grid grows rows when it
+  needs them, and notes out there are left alone by the Create tools.
+- **Repeating a bar.** **🔁** under a bar copies it over the next one or more bars, or to the end
   of the section, in that part only. If the section is too short it grows. **↶** at the start of the row
   undoes the last change.
 - **Writing notes.** The two grids work exactly like the melody grid — click or press and drag to
@@ -181,7 +185,7 @@ on the bass clef.
 - **Bars.** **＋ 1 / ＋ 4 / ＋ 8** add bars at the end (they start silent). Tap a bar number above the
   grids to select it: insert a bar before or after it, **⧉ Duplicate** it (or **⧉ last 4** — the four
   bars ending at it, for a repeated phrase), clear it, move it with **◀ ▶**, or delete it. The grids
-  show 4, 8 or 16 bars at a time; **◀ ▶** pages through, and playback turns the page for you until you turn
+  show 4, 8 or 16 bars at a time; **◀ ▶** above the grids pages through, on into the next section, and playback turns the page for you until you turn
   to another yourself.
 - **Song structure.** The **song structure** menu lays the score out as a whole song — verse and chorus,
   with a bridge, with a pre-chorus, a ballad, AABA, a 12-bar blues, a rondo, or the structure picked in

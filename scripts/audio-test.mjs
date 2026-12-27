@@ -4478,6 +4478,23 @@ console.log(`drum patterns: ${drum16} at sixteenths`);
       if (f.id !== "written" && Math.abs(len(5, S.partMidi(v, "treble", 0, 7)) - want[f.id][2]) > 1e-9) problems.push(`score: MIDI ignores note length ${f.id}`);
     }
   }
+  // copy, paste and octave on one bar
+  {
+    const w = S.scoreInMode(S.newScore(4, 2, 4), "ionian"); w.treble.bars[1][0].push(4, 20); w.treble.bars[1][3].push(1); w.bass.bars[2][5].push(9);
+    const was = JSON.stringify(w), semis = theory.MODES.ionian.semis;
+    const clip = S.copyScoreBar(w, "treble", 1), p = S.pasteBar(w, "bass", 2, clip);
+    if (JSON.stringify(p.bass.bars[2]) !== JSON.stringify(w.treble.bars[1]) || JSON.stringify(p.treble) !== JSON.stringify(w.treble)) problems.push("score: paste should replace that bar and nothing else");
+    const m = S.scoreInMode(w, "aeolian");
+    if (JSON.stringify(S.pasteBar(m, "treble", 1, clip).treble.bars[1]) !== JSON.stringify(m.treble.bars[1])) problems.push("score: a bar pasted after a change of mode should land in the new scale");
+    if (S.pasteBar(S.newScore(3, 2, 4), "treble", 0, clip).treble.bars[0].flat().length) problems.push("score: a bar of another length should not paste");
+    const up = S.octaveBar(w, "treble", 1, 1);
+    if (up.treble.bars[1][0].join() !== "16,32" || S.octaveBar(up, "treble", 1, 1) !== up) problems.push("score: a bar should go up one octave past the grid and no further");
+    if (JSON.stringify(S.octaveBar(up, "treble", 1, -1)) !== was || JSON.stringify(w) !== was) problems.push("score: octave up then down should change nothing");
+    const down = S.octaveBar(w, "treble", 1, -1);
+    if (JSON.stringify(S.unpackScore(S.packScore(down))) !== JSON.stringify(down)) problems.push("score: notes below the grid were not saved");
+    if (JSON.stringify(S.stepsToScore(S.scoreSteps(down.treble.bars, semis), semis, down.treble.bars).map(b => b.map(c => [...c].sort()))) !== JSON.stringify(down.treble.bars.map(b => b.map(c => [...c].sort())))) problems.push("score: the tools lost a note outside the two octaves");
+    if (S.scoreInMode(S.scoreInMode(down, "dorian"), "ionian").treble.bars[1][0].join() !== down.treble.bars[1][0].join()) problems.push("score: changing mode mishandles notes below the grid");
+  }
   // repeating a bar: that part only, over the bars after it, growing the score only when it has to
   {
     const w = S.newScore(4, 2, 4); w.treble.bars[1][0].push(4); w.treble.bars[2][3].push(9); w.bass.bars[2][0].push(7);
