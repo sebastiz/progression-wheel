@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **Chords always follow the key.** On the Score tab a change of mode now moves the placed chords along with the
+  melody and bassline, and Fill with the progression, chord notes and Suggest use the progression in the song's
+  own mode. A song already holding chords from another key offers to put everything in either one. Diminished
+  and augmented chords now sound as such, and chords are spelled the way the grid's rows are.
 - **Chord notes on the melody grid too.** The notes of the chord in each bar are lit gold on the melody as they
   are on the bassline. Every note of the key can still be used, and 💡 Chord notes in Create melody turns it off.
 - **Loop a bar, a few bars or a section.** 🔁 under a bar on the Score tab loops it straight away; tap another

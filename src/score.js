@@ -1,4 +1,4 @@
-import { MODES, chordIvs } from "./theory.js";
+import { MODES, QSUF, chordIvs } from "./theory.js";
 /* score — the Score tab: a song written out bar by bar on a grand staff, rather than a loop.
 
    Everything else in the app is built round the chord loop and the sections that repeat it, which
@@ -137,23 +137,72 @@ function setScoreMeter(sc, beats, sub) {
   return { ...mapLanes(sc, remap), beats, sub };
 }
 
+/* ---- chords and the key ----
+   A chord belongs to a mode when all its notes are in the scale. Taken to another mode, one that
+   already belongs there stays; one that belonged to the old mode becomes the chord on the same degree
+   (the C♯m of A major is the C of A minor), of the same kind where the new scale has it, else the plain
+   triad. One that belongs to neither was borrowed on purpose: its root moves, its kind stays. */
+const pc12 = s => ((s % 12) + 12) % 12;
+const modeOrder = id => {
+  const inn = MODES[id].semis;
+  return [...inn, ...[...Array(12).keys()].filter(s => !inn.includes(s))];
+};
+const chordFits = (r, q, mode) => chordIvs(q).every(iv => MODES[mode].semis.includes(pc12(r + iv)));
+function modeChord(r, q, from, to) {
+  if (from === to || !MODES[from] || !MODES[to] || chordFits(r, q, to)) return { r, q };
+  const a = MODES[from].semis, b = MODES[to].semis, root = modeOrder(to)[modeOrder(from).indexOf(pc12(r))];
+  if (!chordFits(r, q, from)) return { r: root, q };
+  const d = a.indexOf(pc12(r)), ivsAt = steps => steps.map(k => pc12(b[(d + k) % 7] - b[d])).join();
+  const kind = steps => Object.keys(QSUF).find(k => chordIvs(k).map(pc12).join() === ivsAt(steps));
+  return { r: root, q: kind(chordIvs(q).map(iv => (a.indexOf(pc12(r + iv)) - d + 7) % 7)) || kind([0, 2, 4]) || q };
+}
+/* Both parts and the chord lane, moved together. A note of the chord it is under goes wherever that
+   chord's note goes, so a line that fitted its chords still does; any other is left to `other`. */
+function moveWithChords(sc, from, to, other) {
+  const lane = sc.chords ? sc.chords.bars : [], cols = (lane[0] || []).length, under = [];
+  for (const c of chordSpans(lane)) {
+    const n = modeChord(c.r, c.q, from, to), was = chordIvs(c.q), now = chordIvs(n.q), at = {};
+    was.forEach((iv, k) => { if (k < now.length) at[pc12(c.r + iv)] = pc12(n.r + now[k]); });
+    for (let i = 0; i < c.dur; i++) under[c.col + i] = at;
+  }
+  const move = (s, at) => {
+    const p = pc12(s), t = at && at[p];
+    if (t === undefined) return other(s);
+    const out = s - p + t + (t - p > 6 ? -12 : t - p < -6 ? 12 : 0);
+    return out < SCORE_LOW ? out + 12 : out > SCORE_HIGH ? out - 12 : out;
+  };
+  const part = p => ({ ...p, bars: p.bars.map((b, i) => b.map((c, j) => [...new Set(c.map(s => move(s, under[i * cols + j])))])) });
+  const tok = t => { const c = parseChordTok(t); if (!c) return t; const n = modeChord(c.r, c.q, from, to); return `${n.r}:${n.q}`; };
+  return { ...sc, mode: to, treble: part(sc.treble), bass: part(sc.bass),
+    ...(sc.chords ? { chords: { ...sc.chords, bars: lane.map(b => b.map(tok)) } } : {}) };
+}
 /* The score in another mode. Every note keeps its scale degree — the third of C major becomes the
    third of C minor — and the five notes outside the old scale pair off, in order, with the five
-   outside the new one. That makes it a one-to-one swap of the twelve semitones, so two notes never
-   land on each other and going back to the first mode gives back exactly what was written. A score
-   that has no mode yet is simply taken to be in this one. The chord lane is left alone, as the
-   loop's own chords are: the mode is the scale the melody is written against. */
+   outside the new one, so two notes never land on each other and going back to the first mode gives
+   back what was written. The placed chords move the same way, and the notes under a chord with it. A
+   score that has no mode yet is simply taken to be in this one. */
 function scoreInMode(sc, mode) {
   if (sc.mode === mode) return sc;
   if (!MODES[sc.mode] || !MODES[mode]) return { ...sc, mode };
-  const order = id => {
-    const inn = MODES[id].semis;
-    return [...inn, ...[...Array(12).keys()].filter(s => !inn.includes(s))];
-  };
-  const from = order(sc.mode), to = order(mode);
-  const move = s => 12 * Math.floor(s / 12) + to[from.indexOf(((s % 12) + 12) % 12)];
-  const part = p => ({ ...p, bars: p.bars.map(b => b.map(c => c.map(move))) });
-  return { ...sc, mode, treble: part(sc.treble), bass: part(sc.bass) };
+  const from = modeOrder(sc.mode), to = modeOrder(mode);
+  return moveWithChords(sc, sc.mode, mode, s => 12 * Math.floor(s / 12) + to[from.indexOf(pc12(s))]);
+}
+/* Scores written before placed chords followed the mode can hold the chords of A major over the notes
+   of A minor. This says which key such chords are in — or null, for a chord or two borrowed on purpose:
+   it takes two that are only at home in the other key, and the wrong chord on the tonic. */
+function chordsOtherKey(sc) {
+  const other = sc.mode === "aeolian" ? "ionian" : sc.mode === "ionian" ? "aeolian" : null;
+  if (!other) return null;
+  const all = [...new Set(sc.chords.bars.flat())].map(parseChordTok).filter(Boolean);
+  const stray = all.filter(c => !chordFits(c.r, c.q, sc.mode) && chordFits(c.r, c.q, other));
+  const home = all.some(c => c.r === 0 && chordFits(0, c.q, sc.mode));
+  return stray.length >= 2 && (stray.some(c => c.r === 0) || !home) && (!home || stray.length >= 3) ? other : null;
+}
+/* …and brings chords and notes into one key, `mode`, whichever of the two is wanted. What is in it
+   already stays put; only what is not moves over from the other. */
+function scoreToKey(sc, from, mode) {
+  const a = modeOrder(from), b = modeOrder(mode), inn = MODES[mode].semis;
+  return moveWithChords(sc, from, mode, s => inn.includes(pc12(s)) ? s : 12 * Math.floor(s / 12) + b[a.indexOf(pc12(s))]);
 }
 
 /* ---- song form ----
@@ -707,4 +756,4 @@ function chordHits(sc, ch) {
   return out;
 }
 
-export { SCORE_ADD_SECTIONS, SCORE_FORMS, SCORE_SECTIONS, addSection, applyForm, dropForm, formOf, formSpans, moveSection, ownSection, removeSection, resizeSection, sectionOp, syncForm, SCORE_BASSLINES, SCORE_BEATS, SCORE_STEPS, SCORE_CHORD_STYLES, SCORE_MAX_BARS, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, blankScoreBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, packScore, parseChordTok, partBase, partMidi, partNotes, playedNotes, NOTE_FEELS, removeBars, repeatBar, octaveBar, tapLoop, copyScoreBar, pasteBar, SCORE_LOW, SCORE_HIGH, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreSteps, scoreWritten, setScoreMeter, stepsToScore, suggestBassline, unpackScore, writeScoreBars };
+export { SCORE_ADD_SECTIONS, SCORE_FORMS, SCORE_SECTIONS, addSection, applyForm, dropForm, formOf, formSpans, moveSection, ownSection, removeSection, resizeSection, sectionOp, syncForm, SCORE_BASSLINES, SCORE_BEATS, SCORE_STEPS, SCORE_CHORD_STYLES, SCORE_MAX_BARS, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, blankScoreBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, packScore, parseChordTok, partBase, partMidi, partNotes, playedNotes, NOTE_FEELS, removeBars, repeatBar, octaveBar, tapLoop, copyScoreBar, pasteBar, SCORE_LOW, SCORE_HIGH, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, modeChord, chordFits, chordsOtherKey, scoreToKey, scoreMidiParts, scoreStaffBars, scoreSteps, scoreWritten, setScoreMeter, stepsToScore, suggestBassline, unpackScore, writeScoreBars };
