@@ -633,7 +633,7 @@ function scoreStaffBars(sc, tonic, nameOf) {
     clip(ch.col, ch.dur, (bar, on, dur, first, more) => {
       if (!sc.chords.mute) out[bar].bas.push({ on, dur, mids, kind: "chord", first, more });
       const nm = nameOf(ch.r, ch.q);
-      if (first || on === 0) { out[bar].names.push(nm); out[bar].marks.push({ on, name: nm }); }
+      if (first || on === 0) { out[bar].names.push(nm); out[bar].marks.push({ on, name: nm, r: ch.r, q: ch.q }); }
     });
   }
   // stack whatever shares an onset and a length, the way the melody stave does

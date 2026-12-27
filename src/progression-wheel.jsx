@@ -1,4 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from "react";
+import { scoreAlsSpec, scoreMusicXml } from "./score-export.js";
 import { GLYPHS, GLYPH_BASE, GLYPH_GAP, barAccidentals, barRests, noteValues, staffKey, staffStep } from "./notation.js";
 import { FUNC_MAJOR, FUNC_MINOR, MAJOR_NUM, MAJOR_SIG, MINOR_NUM, MODES, MODE_IDS, QSUF, SEMI_NAME, chordIvs, chordName, famMin, modeFamily, modeId, posOf, spell } from "./theory.js";
 import { CATEGORIES, GENRE_GROUPS, LETTER_WORD, PAR_SONGS, PLANS, PROGRESSIONS, SEC_SONGS, SONG_KEYS, STRUCTURES, STRUCT_FAMILIES, UNIVERSAL, letterFor, progListFor } from "./progressions.js";
@@ -3685,18 +3686,30 @@ export default function ProgressionWheel() {
     const cellCls = (bar, col) => (col === 0 && bar > from ? " b0" : col % score.sub === 0 && col > 0 ? " bt" : "")
       + (nowCol === bar * scoreC + col ? " colnow" : "");
     const looped = bar => !!scoreLoop && scoreLoop !== "sec" && bar >= scoreLoop.a && bar <= scoreLoop.b;
+    /* Over each grid, bar by bar: the bar's number and the chords in it, each over the column it starts at
+       and staying in view while any of it is. A chord still ringing from the bar before is named again,
+       and a bar with none in the lane shows the progression's, fainter — the same chords as 💡. */
+    const chordMap = scoreChordMap(score, scoreLoopChords());
     const barHeader = (
       <div className="mline" style={{ gridTemplateColumns: tpl }}>
         <span />
         {Array.from({ length: vis }, (_, k) => {
-          const bar = from + k;
-          const names = [];
-          score.chords.bars[bar].forEach(t => { const ch = parseChordTok(t); if (ch) names.push(scoreChordName(ch.r, ch.q)); });
+          const bar = from + k, sec = !scoreOpen && scoreSpans.find(x => x.from === bar);
+          const own = sounding.slice(bar * scoreC, (bar + 1) * scoreC).some(Boolean), runs = [];
+          chordMap[bar].forEach(ch => {
+            const name = ch ? scoreChordName(ch.r, ch.q) : "", last = runs[runs.length - 1];
+            if (last && last.name === name) last.n++; else runs.push({ name, n: 1 });
+          });
           return (
             <span key={bar} className={"mbar sbar" + (sel === bar ? " on" : "") + (looped(bar) ? " lp" : "")} style={{ gridColumn: `span ${scoreC}` }}
               onClick={() => setScoreSel(sel === bar ? null : bar)}
-              title={`Bar ${bar + 1} — tap to select it for the bar tools and ▶ From here`}>
-              {bar + 1}{!scoreOpen && (scoreSpans.find(x => x.from === bar) || {}).name ? " " + scoreSpans.find(x => x.from === bar).name : ""}{names.length ? " · " + names.join(" ") : ""}
+              title={`Bar ${bar + 1}${runs.some(r => r.name) ? ", " + runs.map(r => r.name).filter(Boolean).join(" then ") : ""} — tap to select it for the bar tools and ▶ From here`}>
+              {runs.map((r, ri) => (
+                <span key={ri} className="sbrun" style={{ flex: `${r.n} 1 0` }}>
+                  <span className="sbname" style={{ left: GRID_GUT + 8 }}>
+                    {!ri && <small>{bar + 1}{sec ? " " + sec.name : ""}</small>}
+                    {r.name && <b className={own ? "" : "faint"}>{r.name}</b>}</span>
+                </span>))}
             </span>
           );
         })}
@@ -3835,7 +3848,7 @@ export default function ProgressionWheel() {
         <div className={"mscroll" + (melMove ? " mvmode" : "")} data-sync="score" onScroll={syncScroll}
           // eight bars never fit a phone: in Move the cells take the finger, the bar numbers still scroll
           style={melMove ? { touchAction: "pan-x pan-y" } : null}>
-          {part === "treble" && barHeader}
+          {barHeader}
           {rows.map(semi => {
             const midi = partMidi(score, part, tonic, semi);
             const inKey = scaleSemis.includes(((semi % 12) + 12) % 12);
@@ -4021,6 +4034,10 @@ export default function ProgressionWheel() {
           <div className="row gridhdr">
             <button className="mini" onClick={exportScoreMidi}
               title="Download the score as a MIDI file — melody, bass and chords on their own tracks">⬇ MIDI</button>
+            <button className="mini" onClick={exportScoreAls}
+              title="Download the score as an Ableton Live Set — a track each for melody, bass and chords, with the sections on the timeline and as scenes">⬇ Live Set</button>
+            <button className="mini" onClick={exportScoreXml}
+              title="Download the written music for MuseScore, Sibelius, Dorico or Finale — with chord and section names">⬇ MusicXML</button>
           </div>
         </div>}
         {fold("shape", scoreOpen ? `📐 Shape ${scoreOpen.name}` : "📐 Shape section",
@@ -6849,6 +6866,25 @@ export default function ProgressionWheel() {
       padName: "Chords",
     }), "audio/midi", "mid");
     setIoNote(`Score exported — ${n} bar${n === 1 ? "" : "s"}, melody, bass and chords on their own tracks.`);
+  };
+
+  // the score as an Ableton Live Set, and as written music for MuseScore and other notation programs
+  const exportScoreAls = async () => {
+    if (scoreEmpty(score)) { setIoNote("The score is empty — write some notes or chords first."); return; }
+    try {
+      const spec = scoreAlsSpec(score, tonic, { bpm: effBpm, name: sketchName.trim() || "Progression Wheel" });
+      if (!spec.tracks.length) { setIoNote("Every part is muted — turn one on first."); return; }
+      const bytes = await alsBytes(spec);
+      if (!bytes) { setIoNote("This browser cannot make a Live Set — use ⬇ MIDI instead."); return; }
+      download(bytes, "application/gzip", "als");
+      setIoNote(`Live Set exported — ${spec.tracks.map(t => t.name.toLowerCase()).join(", ")} at ${effBpm} bpm`
+        + (spec.locators.length ? `, ${spec.locators.length} sections on the timeline and ${spec.scenes.length} scenes to launch.` : "."));
+    } catch (e) { setIoNote("The Live Set could not be made in this browser — use ⬇ MIDI instead."); }
+  };
+  const exportScoreXml = () => {
+    if (scoreEmpty(score)) { setIoNote("The score is empty — write some notes or chords first."); return; }
+    download(scoreMusicXml(score, tonic, effMode, { bpm: effBpm, title: sketchName.trim() }), "application/vnd.recordare.musicxml+xml", "musicxml");
+    setIoNote("MusicXML exported — open it in MuseScore, Sibelius, Dorico or Finale.");
   };
 
   /* Everything both MIDI exports need: the bars, one column list per part, the per-bar drum
@@ -10707,7 +10743,7 @@ export default function ProgressionWheel() {
         .scfoldnote { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; font-size:var(--fs-sm); color:var(--muted); }
         .scfoldin { padding:2px 10px 8px; border-left:2px solid var(--line-2); margin:0 0 4px 6px; }
         .scfoldin .secopt, .scfoldin .secopt select { min-width:0; max-width:100%; }
-        .scgrids { --cell:clamp(10px, calc((100svh - 206px - var(--nav, 0px)) / var(--rows) - 2px), 20px); margin-top:10px; }
+        .scgrids { --cell:clamp(10px, calc((100svh - 234px - var(--nav, 0px)) / var(--rows) - 2px), 20px); margin-top:10px; }
         .scgrids .scparthdr { margin:0; font-size:var(--fs-sm); line-height:14px; color:var(--ink); }
         .scgrids .mline { margin-top:2px; }
         .scgrids .mscroll { padding-bottom:2px; }
@@ -10744,6 +10780,13 @@ export default function ProgressionWheel() {
         .sctab.on { background:var(--ink-serif); color:var(--surface); font-weight:600; }
         .sctab.now { box-shadow:inset 0 -3px 0 currentColor; }
         .sckey { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:center; padding:8px 4px; font-size:var(--fs-sm); }
+        .scgrids .mbar.sbar { display:flex; overflow:clip; padding:1px 0; line-height:20px; }
+        .sbrun { min-width:0; overflow:clip; }
+        .sbname { position:sticky; display:inline-flex; gap:6px; align-items:baseline; padding:0 5px; max-width:100%; }
+        .sbname small { font-size:var(--fs-xs); font-weight:600; }
+        .sbname b { font-size:var(--fs-md); color:rgb(229,181,84); }
+        .sbname b.faint { opacity:.65; }
+        .mbar.sbar.on .sbname b { color:inherit; }
         .mbar.sbar.lp { box-shadow:inset 0 3px 0 rgb(224,184,90); }
         .mbar.sbar.on { background:var(--ink-serif); color:var(--surface); }
         .mini.schip.on { outline:2px solid var(--ink-serif); outline-offset:1px; }

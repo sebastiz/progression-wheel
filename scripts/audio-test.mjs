@@ -22,6 +22,8 @@ import * as exportState from "../src/export-state.js";
 import * as hook from "../src/hook.js";
 import * as scoreMod from "../src/score.js";
 import * as notationMod from "../src/notation.js";
+import * as scoreExportMod from "../src/score-export.js";
+import { alsXml as scoreAlsXml } from "../src/als.js";
 
 const M = { ...theory, ...patterns, ...audio, ...midiMod, ...melody, ...song, ...wav, ...progs, ...zip, ...arrange, ...arrTpl, ...trackPresets, ...als, ...alsFx, ...exportState, ...hook, ...scoreMod };
 // the component source, read as text for the shape guard at the end
@@ -4304,7 +4306,7 @@ console.log(`drum patterns: ${drum16} at sixteenths`);
    declares something but forgets to export it, and the component referencing a module's symbol
    without importing it (esbuild assumes it's a global and says nothing). Both are cheap to check. */
 {
-  const MODS = ["theory.js", "progressions.js", "patterns.js", "audio.js", "midi.js", "pitch.js", "melody.js", "song.js", "wav.js", "zip.js", "arrange.js", "arrange-templates.js", "track-presets.js", "als.js", "als-template.js", "progressions.js", "export-state.js", "hook.js", "score.js", "notation.js"];
+  const MODS = ["theory.js", "progressions.js", "patterns.js", "audio.js", "midi.js", "pitch.js", "melody.js", "song.js", "wav.js", "zip.js", "arrange.js", "arrange-templates.js", "track-presets.js", "als.js", "als-template.js", "progressions.js", "export-state.js", "hook.js", "score.js", "notation.js", "score-export.js"];
   const strip = t => t
     .replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(?<![:\w])\/\/[^\n]*/g, " ")
     .replace(/"(?:[^"\\\n]|\\.)*"/g, '""').replace(/'(?:[^'\\\n]|\\.)*'/g, "''")
@@ -4695,6 +4697,39 @@ console.log(`drum patterns: ${drum16} at sixteenths`);
     for (const sub of [2, 4]) for (const beats of [2, 3, 4, 5, 6]) for (let on = 0; on < beats * sub; on++) for (let d = 1; on + d <= beats * sub; d++) for (const rest of [false, true]) {
       const v = N.noteValues(on, d, sub, beats * sub, rest);
       if (v.reduce((a, x) => a + x.dur, 0) !== d || v[0].on !== on) problems.push(`stave: ${d} columns from ${on} split wrongly`);
+    }
+  }
+  /* the score's two exports: every bar of the MusicXML adds up in every voice and every written note is in
+     it, and the Live Set has the sections on the timeline once each and as scenes once a kind */
+  {
+    const X = scoreExportMod;
+    for (const [beats, sub] of [[4, 2], [4, 4], [3, 2], [5, 4]]) {
+      let w = S.applyForm(S.scoreInMode(S.newScore(beats, sub, 8), "ionian"), S.formOf("I4 V8 C8 V8 C8"));
+      const c = beats * sub, sp = S.formSpans(w);
+      for (const x of sp.slice(1)) for (let b = x.from; b < x.to; b++) {
+        w.chords.bars[b][0] = ["0:maj", "7:dom", "9:min", "5:add9"][b % 4];
+        for (let k = 0; k < c; k++) { w.treble.bars[b][k].push([0, 2, 4, 6, 7][(k + b - x.from) % 5]); if (k > 1 || (b === x.from && b > sp[1].from)) w.treble.bars[b][k].push(12); }
+        w.bass.bars[b][0].push(0); w.bass.bars[b][1].push(7); w.bass.bars[b][c - 1].push(4);
+      }
+      // the 12 rings over into every later section's first bar, so give the first verse it from the top too
+      for (let k = 0; k < 2; k++) w.treble.bars[sp[1].from][k].push(12);
+      const xml = X.scoreMusicXml(w, 9, "ionian", { bpm: 100, title: "A & B" }), ms = xml.split("<measure ").slice(1), stack = [];
+      for (const m of xml.matchAll(/<(\/?)([A-Za-z][\w-]*)((?:[^>"]|"[^"]*")*?)(\/?)>/g)) {
+        if (m[1]) { if (stack.pop() !== m[2]) { problems.push(`musicxml: nesting breaks at </${m[2]}>`); break; } } else if (!m[4]) stack.push(m[2]);
+      }
+      if (ms.length !== S.scoreBars(w)) problems.push(`musicxml: ${ms.length} bars for ${S.scoreBars(w)}`);
+      ms.forEach((bar, i) => bar.split("<backup>").forEach(v => {
+        const sum = [...v.replace(/^<duration>\d+<\/duration><\/backup>/, "").matchAll(/<note[^>]*>(<chord\/>)?.*?<duration>(\d+)<|<forward><duration>(\d+)</g)].reduce((a, m) => a + (m[1] ? 0 : +(m[2] || m[3])), 0);
+        if (sum !== c) problems.push(`musicxml: ${beats}/4 bar ${i + 1} has a voice of ${sum} columns, wanted ${c}`);
+      }));
+      const want = S.scoreStaffBars(w, 9, () => "").reduce((a, b) => a + [...b.tre, ...b.bas].reduce((x, e) => x + e.mids.filter(m => !e.tied.has(m)).length, 0), 0);
+      const got = (xml.match(/<note[^>]*>.*?<\/note>/g) || []).filter(x => x.includes("<pitch>") && !x.includes('<tie type="stop"')).length;
+      if (got !== want) problems.push(`musicxml: ${got} notes written of ${want}`);
+      if (!xml.includes("<fifths>3</fifths>") || !xml.includes("<rehearsal>Chorus 2</rehearsal>") || !xml.includes("A &amp; B")) problems.push("musicxml: key, section or title missing");
+      const spec = X.scoreAlsSpec(w, 9, { bpm: 100 }), end = S.scoreBars(w) * beats;
+      if (spec.tracks.map(t => t.name).join() !== "Melody,Bass,Chords" || spec.locators.length !== 5 || spec.scenes.map(x => x.name).join() !== "Intro,Verse,Chorus") problems.push(`score als: ${spec.tracks.map(t => t.name)} / ${spec.scenes.map(x => x.name)}`);
+      if (spec.tracks.some(t => t.notes.some(x => x.t < 0 || x.dur <= 0 || x.t + x.dur > end + 1e-6) || t.slots.some((q, i) => q && q.notes.some(x => x.t + x.dur > q.length + 1e-6)))) problems.push("score als: a note runs outside its clip");
+      if ((scoreAlsXml(spec).match(/<Locator Id=/g) || []).length !== 5) problems.push("score als: the sections did not reach the file");
     }
   }
   const midi = M.midiBytes(120, 4, Array.from({ length: 12 }, () => ({ chord: { root: 0, quality: "maj" } })), () => null,
