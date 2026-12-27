@@ -147,8 +147,12 @@ on the bass clef.
   **✓ Done moving**. **⧉** copies the bar and **📋** replaces another bar with it, in either part and any
   section, as often as you like. **▼8 / ▲8** move just that bar by an octave; the grid grows rows when it
   needs them, and notes out there are left alone by the Create tools.
-- **Repeating a bar.** **🔁** under a bar copies it over the next one or more bars, or to the end
-  of the section, in that part only. If the section is too short it grows. **↶** at the start of the row
+- **Looping.** **🔁** under a bar loops it and starts playing. Tap 🔁 under another bar to stretch the loop to
+  there, a bar inside it to loop only that one, and that one again to stop. **🔁 Loop Verse 1**, by the bar
+  selector, goes round the open section; open another tab and it moves there when it next comes round.
+  While something loops, that button says what, and tapping it lets the song play on.
+- **Repeating a bar.** Tap a bar's number, and **Repeat melody** or **Repeat bassline** in 📐 Shape
+  copies it over the next one or more bars, or to the end of the section, in that part only. If the section is too short it grows. **↶** at the start of the row
   undoes the last change.
 - **Writing notes.** The two grids work exactly like the melody grid — click or press and drag to
   draw, start a stroke on a note to rub out, tap on a phone. The same pitch in neighbouring cells is
@@ -179,9 +183,10 @@ on the bass clef.
   along the lane, one chord a bar, from the selected bar (or bar 1) to the end. The chord **style**
   plays it held, on every beat, or broken as an arpeggio, and it is voiced low, on the bass staff.
 - **Chord notes.** The melody can use any note of the key; the bass follows the chord playing at the time.
-  **💡 Chord notes** lights up that chord's notes on the bass grid, changing wherever the chord does, with
-  the root brightest. A bar with no chord in the lane shows the progression's. The other rows still
-  work: they are for passing between chord notes.
+  **💡 Chord notes** lights up that chord's notes on both grids, changing wherever the chord does, with
+  the root brightest; each part has its own switch in its Create panel. A bar with no chord in the lane
+  shows the progression's. The other rows still work: in the bass they are for passing between chord notes,
+  in the melody they are as usable as any.
 - **Bars.** **＋ 1 / ＋ 4 / ＋ 8** add bars at the end (they start silent). Tap a bar number above the
   grids to select it: insert a bar before or after it, **⧉ Duplicate** it (or **⧉ last 4** — the four
   bars ending at it, for a repeated phrase), clear it, move it with **◀ ▶**, or delete it. The grids
@@ -201,11 +206,8 @@ on the bass clef.
 - **Sound.** Each part has its own instrument, octave (**▼ Octave / ▲ Octave**), level and mute. A muted part
   stays written and drops out of the sound, the staff and the MIDI file.
 - **Playing.** **▶ From the top**, or select a bar and **▶ From bar N**; the transport's Play and the
-  space bar do the same on this tab, at the song's tempo. **🔁 Loop** goes back round to where it
-  started after the last bar with anything written in it, or after the bar you pick. With
-  a song structure, **▶ Verse 1** plays from the open section and the loop can go round just that one: open
-  another tab and it moves there when it next comes round. Anything you
-  change while it plays is heard as soon as the playhead reaches it.
+  space bar do the same on this tab, at the song's tempo. With a song structure,
+  **▶ Verse 1** plays from the open section. Anything you change while it plays is heard as soon as the playhead reaches it.
 - **The staff.** **𝄞 Staff** draws the score underneath as you write — the melody on the treble
   staff, the bassline and the chords (in gold) on the bass staff, chord symbols and bar numbers above.
 - **⬇ MIDI** exports melody, bass and chords on named tracks, in the score's time signature and the

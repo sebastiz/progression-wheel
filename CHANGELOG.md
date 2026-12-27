@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- **Chord notes on the melody grid too.** The notes of the chord in each bar are lit gold on the melody as they
+  are on the bassline. Every note of the key can still be used, and 💡 Chord notes in Create melody turns it off.
+- **Loop a bar, a few bars or a section.** 🔁 under a bar on the Score tab loops it straight away; tap another
+  bar's to stretch the loop to it. A button beside the bar selector loops the open section, and shows what is
+  looping so it can be stopped from anywhere. Writing a bar out again (Repeat) is in 📐 Shape with the
+  other tools for a selected bar.
 - **Bars and section tabs sit on the grids.** The ◀ Bars ▶ selector is directly above the Score tab's grids with
   the section tabs under it, and at the end of a section it carries on into the next.
 - **Tools under every bar on the Score tab.** Beside 🔁 Repeat: ✋ move the bar's notes, ⧉ copy it, 📋 paste

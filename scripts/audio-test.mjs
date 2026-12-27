@@ -4478,6 +4478,15 @@ console.log(`drum patterns: ${drum16} at sixteenths`);
       if (f.id !== "written" && Math.abs(len(5, S.partMidi(v, "treble", 0, 7)) - want[f.id][2]) > 1e-9) problems.push(`score: MIDI ignores note length ${f.id}`);
     }
   }
+  // the loop under the bars: one, stretched either way, one again, off; and never across two sections
+  {
+    const sec = b => (b < 8 ? 0 : 1), steps = [[4, "4-4"], [6, "4-6"], [2, "2-6"], [5, "5-5"], [5, "off"], [1, "1-1"], [9, "9-9"]];
+    let l = "sec";
+    for (const [bar, want] of steps) {
+      l = S.tapLoop(l, bar, sec);
+      if ((l ? l.a + "-" + l.b : "off") !== want) problems.push(`score: loop tap on ${bar} gave ${JSON.stringify(l)}, wanted ${want}`);
+    }
+  }
   // copy, paste and octave on one bar
   {
     const w = S.scoreInMode(S.newScore(4, 2, 4), "ionian"); w.treble.bars[1][0].push(4, 20); w.treble.bars[1][3].push(1); w.bass.bars[2][5].push(9);
