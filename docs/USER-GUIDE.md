@@ -218,6 +218,13 @@ on the bass clef.
   staff, the bassline and the chords (in gold) on the bass staff, chord symbols and bar numbers above.
 - **⬇ MIDI** exports melody, bass and chords on named tracks, in the score's time signature and the
   song's key signature.
+- **⬇ Live Set**, beside it, makes an Ableton Live Set of the score: a Melody, Bass and Chords track at the
+  song's tempo, each with a simple Live instrument to swap for your own. Every section is a locator on the
+  timeline, and each kind of section is a scene in the Session view. **↓ Live Set** on the Arrange tab is the
+  dance track instead.
+- **⬇ MusicXML** makes written music for MuseScore, Sibelius, Dorico or Finale: the stave as it is here, with
+  the key signature, chord names, section names and tempo. Chords are written held, whatever style they play in,
+  and a muted part is left out.
 
 The score is written in the song's key, so changing key, here or on the Write tab, moves it with everything else. It saves
 with a sketch, travels in a share link and undoes with ⌘Z like any other edit.

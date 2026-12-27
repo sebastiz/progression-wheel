@@ -1,4 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from "react";
+import { scoreAlsSpec, scoreMusicXml } from "./score-export.js";
 import { GLYPHS, GLYPH_BASE, GLYPH_GAP, barAccidentals, barRests, noteValues, staffKey, staffStep } from "./notation.js";
 import { FUNC_MAJOR, FUNC_MINOR, MAJOR_NUM, MAJOR_SIG, MINOR_NUM, MODES, MODE_IDS, QSUF, SEMI_NAME, chordIvs, chordName, famMin, modeFamily, modeId, posOf, spell } from "./theory.js";
 import { CATEGORIES, GENRE_GROUPS, LETTER_WORD, PAR_SONGS, PLANS, PROGRESSIONS, SEC_SONGS, SONG_KEYS, STRUCTURES, STRUCT_FAMILIES, UNIVERSAL, letterFor, progListFor } from "./progressions.js";
@@ -4021,6 +4022,10 @@ export default function ProgressionWheel() {
           <div className="row gridhdr">
             <button className="mini" onClick={exportScoreMidi}
               title="Download the score as a MIDI file — melody, bass and chords on their own tracks">⬇ MIDI</button>
+            <button className="mini" onClick={exportScoreAls}
+              title="Download the score as an Ableton Live Set — a track each for melody, bass and chords, with the sections on the timeline and as scenes">⬇ Live Set</button>
+            <button className="mini" onClick={exportScoreXml}
+              title="Download the written music for MuseScore, Sibelius, Dorico or Finale — with chord and section names">⬇ MusicXML</button>
           </div>
         </div>}
         {fold("shape", scoreOpen ? `📐 Shape ${scoreOpen.name}` : "📐 Shape section",
@@ -6849,6 +6854,25 @@ export default function ProgressionWheel() {
       padName: "Chords",
     }), "audio/midi", "mid");
     setIoNote(`Score exported — ${n} bar${n === 1 ? "" : "s"}, melody, bass and chords on their own tracks.`);
+  };
+
+  // the score as an Ableton Live Set, and as written music for MuseScore and other notation programs
+  const exportScoreAls = async () => {
+    if (scoreEmpty(score)) { setIoNote("The score is empty — write some notes or chords first."); return; }
+    try {
+      const spec = scoreAlsSpec(score, tonic, { bpm: effBpm, name: sketchName.trim() || "Progression Wheel" });
+      if (!spec.tracks.length) { setIoNote("Every part is muted — turn one on first."); return; }
+      const bytes = await alsBytes(spec);
+      if (!bytes) { setIoNote("This browser cannot make a Live Set — use ⬇ MIDI instead."); return; }
+      download(bytes, "application/gzip", "als");
+      setIoNote(`Live Set exported — ${spec.tracks.map(t => t.name.toLowerCase()).join(", ")} at ${effBpm} bpm`
+        + (spec.locators.length ? `, ${spec.locators.length} sections on the timeline and ${spec.scenes.length} scenes to launch.` : "."));
+    } catch (e) { setIoNote("The Live Set could not be made in this browser — use ⬇ MIDI instead."); }
+  };
+  const exportScoreXml = () => {
+    if (scoreEmpty(score)) { setIoNote("The score is empty — write some notes or chords first."); return; }
+    download(scoreMusicXml(score, tonic, effMode, { bpm: effBpm, title: sketchName.trim() }), "application/vnd.recordare.musicxml+xml", "musicxml");
+    setIoNote("MusicXML exported — open it in MuseScore, Sibelius, Dorico or Finale.");
   };
 
   /* Everything both MIDI exports need: the bars, one column list per part, the per-bar drum
