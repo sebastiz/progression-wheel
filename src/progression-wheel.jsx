@@ -8,7 +8,7 @@ import { midiBytes, parseMidiMelody } from "./midi.js";
 import { ALS_COLORS, alsBytes } from "./als.js";
 import { REC_SOURCES, hzToMidiF, recDetectPitch, recToEvents, recTrackNotes } from "./pitch.js";
 import { decodeSong, encodeSong, makeSong, songBeats, songMelos, songScore, unpackBeats } from "./song.js";
-import { SCORE_ADD_SECTIONS, SCORE_FORMS, SCORE_SECTIONS, addSection, applyForm, dropForm, formOf, formSpans, moveSection, ownSection, removeSection, resizeSection, sectionOp, syncForm, SCORE_BASSLINES, SCORE_BEATS, SCORE_STEPS, SCORE_CHORD_STYLES, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, parseChordTok, partMidi, playedNotes, NOTE_FEELS, removeBars, repeatBar, octaveBar, tapLoop, copyScoreBar, pasteBar, SCORE_LOW, SCORE_HIGH, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreSteps, scoreWritten, setScoreMeter, stepsToScore, suggestBassline, writeScoreBars } from "./score.js";
+import { SCORE_ADD_SECTIONS, SCORE_FORMS, SCORE_SECTIONS, addSection, applyForm, dropForm, formOf, formSpans, moveSection, ownSection, removeSection, resizeSection, sectionOp, syncForm, SCORE_BASSLINES, SCORE_BEATS, SCORE_STEPS, SCORE_CHORD_STYLES, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, parseChordTok, partMidi, playedNotes, NOTE_FEELS, removeBars, repeatBar, octaveBar, tapLoop, copyScoreBar, pasteBar, SCORE_LOW, SCORE_HIGH, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, modeChord, chordsOtherKey, scoreToKey, scoreMidiParts, scoreStaffBars, scoreSteps, scoreWritten, setScoreMeter, stepsToScore, suggestBassline, writeScoreBars } from "./score.js";
 import { LSEP, tonicNear, ARPS, ARP_BY_ID, ARP_RATES, GATES, GATE_BY_ID, MEL_GRIDS, gridSub, hash01, layerFx, LAYER_DEFAULT_INSTR, LAYER_DEFAULT_OCT, LAYER_DEFAULT_VOL, LAYER_INK, LAYER_NAMES, LAYER_OCT_MAX, LAYER_OCT_MIN, MAX_LAYERS, MELODY_PATTERNS, MOD_GROUPS, MODS, MOD_BY_KEY, LFO_RATES, ECHO_TIMES, euclidHit, modOf, modCount, NARRATIVES, RHYTHMS, ROLE_RHYTHM, blankBars, layerGain, rescaleBar, rhythmSpots, varyBars, varyPass, varyWithin, varyWithinPick, varyWhole, VARIATIONS, DECORATE_VARIATIONS, decorateSection, REARRANGE_VARIATIONS, shufflePitches, RESHAPE_TYPES, partMoveOf, DRUM_MOVES, fillHitAt } from "./melody.js";
 import { SYNC_LEVELS, bassRiffBars, hookPool, hookReport, mutateHook, riffShapeName, syncopateBars } from "./hook.js";
 import { makeZip, safeName } from "./zip.js";
@@ -3374,20 +3374,29 @@ export default function ProgressionWheel() {
     paintStart({ kind:"scorechord", tok: scoreChord, bars, want: bars[bar][col] !== scoreChord, seen: new Set() });
     paintScoreChordAt(bar, col);
   };
-  // the chords the chord picker holds, once each, in the order the loop plays them
+  // the loop's chords as the score uses them: in the score's own mode, whichever the progression came in
+  const scoreProg = useMemo(() => chords.map(c => {
+    const ch = modeChord(((c.root - tonic) % 12 + 12) % 12, c.quality, modeId(prog.mode), effMode);
+    return { ...ch, func: c.func || "T" };
+  }), [chords, tonic, prog, effMode]);
+  // named the way the grids' rows are, so a C♯ row and a C♯m chord read as the same note
+  const scoreChordName = (r, q) => spell(tonic + r, tonic, effMode) + (QSUF[q] || "");
+  // once each, in the order the loop plays them
   const scorePalette = useMemo(() => {
     const seen = new Set(), out = [];
-    chords.forEach(c => {
-      const tok = chordTok(c.root, c.quality, tonic);
+    scoreProg.forEach(c => {
+      const tok = c.r + ":" + c.q;
       if (seen.has(tok)) return;
-      seen.add(tok); out.push({ tok, name: c.name, func: c.func || "T" });
+      seen.add(tok); out.push({ tok, name: scoreChordName(c.r, c.q), func: c.func });
     });
     return out;
-  }, [chords, tonic]);
-  // a chord's name from its lane token: the palette's own spelling when it is there, else built
-  const scoreChordName = (r, q) => {
-    const hit = scorePalette.find(x => x.tok === r + ":" + q);
-    return hit ? hit.name : chordName((tonic + r) % 12, q);
+  }, [scoreProg, tonic, effMode]);   // eslint-disable-line react-hooks/exhaustive-deps
+  /* Songs from before the chords followed the key: say so, and put it right either way in one tap. */
+  const scoreOffKey = useMemo(() => chordsOtherKey(score), [score]);
+  const scoreKeyFix = to => {
+    const from = to === effMode ? scoreOffKey : effMode;
+    if (to !== effMode) setMode(to === modeId(prog.mode) ? null : to);
+    setScoreRaw(raw => { const sc = scoreInMode(raw, effMode); return syncForm(sc, scoreToKey(sc, from, to)); });
   };
   const scoreChordFunc = tok => (scorePalette.find(x => x.tok === tok) || {}).func || null;
   // lay the loop's chords along the lane, one a bar from the selected bar (or the top) to the end
@@ -3403,7 +3412,8 @@ export default function ProgressionWheel() {
     setScore(sc => {
       const cols = scoreCols(sc);
       const bars = sc.chords.bars.map((b, i) => i < from || i >= to ? [...b] : Array.from({ length: cols }, (_, j) =>
-        j ? "" : chordTok(chords[(i - startOf(i)) % chords.length].root, chords[(i - startOf(i)) % chords.length].quality, tonic)));
+        {
+        const c = scoreProg[(i - startOf(i)) % scoreProg.length]; return j ? "" : c.r + ":" + c.q; }));
       return { ...sc, chords: { ...sc.chords, bars } };
     });
     setIoNote(`Chord lane filled with the progression from bar ${from + 1} to ${where} — one chord a bar, each held until the next.`);
@@ -3580,7 +3590,7 @@ export default function ProgressionWheel() {
     return `@${part}:${from}:${count}:${scoreC}:${score.sub}`;
   };
   const scoreLoopWas = useRef(null);
-  const scoreLoopChords = () => chords.map(c => ({ r: ((c.root - tonic) % 12 + 12) % 12, q: c.quality }));
+  const scoreLoopChords = () => scoreProg.map(({ r, q }) => ({ r, q }));
   /* The melody patterns are the Suggest tab's own, run over the score's chords and laid out across
      its two octaves; the basslines are the score's, because a written left hand has to follow a
      chord that changes mid-bar. The bass can be given any of the melody patterns too, for when it is
@@ -4156,6 +4166,13 @@ export default function ProgressionWheel() {
             bars are showing, then the section tabs. */}
         <div className="scgrids" style={{ "--rows": partRows("treble").rows.length + partRows("bass").rows.length,
           "--nav": 34 + (scoreSpans.length ? 42 : 0) + "px" }}>
+          {scoreOffKey && <div className="sckey" role="status">
+            <span>The chords are in {spell(tonic, tonic, scoreOffKey)} {MODES[scoreOffKey].short} but the key is {spell(tonic, tonic, effMode)} {MODES[effMode].short}.</span>
+            <button className="mini on" onClick={() => scoreKeyFix(scoreOffKey)}
+              title="Keep the chords and move the melody and bassline to fit them">Use {spell(tonic, tonic, scoreOffKey)} {MODES[scoreOffKey].short}</button>
+            <button className="mini" onClick={() => scoreKeyFix(effMode)}
+              title="Keep the key and move the chords, and the bassline with them">Use {spell(tonic, tonic, effMode)} {MODES[effMode].short}</button>
+          </div>}
           <div className="scpager">
             <button className="mini" disabled={from === scoreWin.lo && !(scoreOpen && scoreSec > 0)} aria-label="Earlier bars"
               title="Earlier bars; from the start of a section, the section before"
@@ -10688,7 +10705,7 @@ export default function ProgressionWheel() {
         .sessgridcell:hover { border-color:var(--line-4); }
         .mcell.bt { border-left:1px solid var(--line-2); }
         .mcell.soff:not(.on) { background:var(--sunk); }
-        .mnote.soff { opacity:.6; font-style:italic; }
+        .mnote.soff { color:color-mix(in srgb, var(--muted) 65%, var(--bg)); font-style:italic; }
         .mnote.stonic { color:var(--ink-serif); font-weight:700; }
         .mcell.croot:not(.on):not(.mbox):not(.mghost) { background:rgba(224,184,90,.5); border-color:rgba(224,184,90,.95); }
         .mcell.ctone:not(.on):not(.mbox):not(.mghost) { background:rgba(224,184,90,.17); }
@@ -10739,6 +10756,7 @@ export default function ProgressionWheel() {
           background:var(--bg); color:var(--muted); border:1px solid var(--line-2); border-top:3px solid var(--line-2); border-radius:var(--r-sm); }
         .sctab.on { background:var(--ink-serif); color:var(--surface); font-weight:600; }
         .sctab.now { box-shadow:inset 0 -3px 0 currentColor; }
+        .sckey { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:center; padding:8px 4px; font-size:var(--fs-sm); }
         .mbar.sbar.lp { box-shadow:inset 0 3px 0 rgb(224,184,90); }
         .mbar.sbar.on { background:var(--ink-serif); color:var(--surface); }
         .mini.schip.on { outline:2px solid var(--ink-serif); outline-offset:1px; }

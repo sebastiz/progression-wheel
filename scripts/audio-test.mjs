@@ -4570,6 +4570,40 @@ console.log(`drum patterns: ${drum16} at sixteenths`);
     if (JSON.stringify(full) !== was) problems.push("score: scoreInMode mutated the score it was handed");
     if (S.packScore(S.scoreInMode(S.newScore(), "dorian")) !== null) problems.push("score: a mode alone should not make an untouched score cost anything");
   }
+  /* placed chords go with the mode: every diatonic chord stays diatonic, in every mode and back, a line made
+     of the chords' own notes stays on them, and a score left in two keys can be put in either */
+  {
+    const pc = s => ((s % 12) + 12) % 12;
+    const on = w => S.scoreChordMap(w).flat().every((ch, i) => ["treble", "bass"].every(p =>
+      w[p].bars[Math.floor(i / 16)][i % 16].every(s => theory.chordIvs(ch.q).some(iv => pc(ch.r + iv) === pc(s)))));
+    const make = (mode, toks) => {
+      const w = S.scoreInMode(S.newScore(4, 4, toks.length), mode);
+      toks.forEach((t, b) => { w.chords.bars[b][0] = t; const [r, q] = t.split(":");
+        theory.chordIvs(q).forEach((iv, k) => { w.bass.bars[b][k * 2].push(pc(+r + iv)); w.treble.bars[b][k * 3].push(12 + pc(+r + iv)); }); });
+      return w;
+    };
+    const major = ["0:maj", "2:min", "4:min", "5:maj", "7:maj", "9:min", "11:dim", "0:maj7", "2:m7", "7:dom", "7:sus4"];
+    const w = make("ionian", major), triads = make("ionian", major.slice(0, 7)), was = JSON.stringify(w);
+    for (const id of theory.MODE_IDS) {
+      const t = S.scoreInMode(w, id);
+      // the flamenco scale has degrees no named triad fits
+      if (id !== "flamenco") t.chords.bars.forEach((b, i) => { const [r, q] = b[0].split(":"); if (!S.chordFits(+r, q, id)) problems.push(`score: ${major[i]} became ${b[0]}, which is not in ${id}`); });
+      // a seventh chord the new mode has no name for becomes its triad, so only triads are held to this
+      if (!on(S.scoreInMode(triads, id))) problems.push(`score: a line left its chords going to ${id}`);
+    }
+    if (JSON.stringify(w) !== was) problems.push("score: moving the chords mutated the score");
+    if (S.scoreInMode(make("aeolian", ["0:min", "7:maj"]), "ionian").chords.bars.map(b => b[0]).join() !== "0:maj,7:maj") problems.push("score: a borrowed V should stay a V");
+    // A E F♯m C♯m under an A minor grid
+    const two = { ...make("ionian", ["0:maj", "7:maj", "9:min", "4:min"]), mode: "aeolian" };
+    two.treble.bars[0][15].push(3);
+    if (S.chordsOtherKey(two) !== "ionian") problems.push("score: chords from the parallel key went unnoticed");
+    const up = S.scoreToKey(two, "aeolian", "ionian"), down = S.scoreToKey(two, "ionian", "aeolian");
+    if (JSON.stringify(up.chords) !== JSON.stringify(two.chords) || JSON.stringify(up.bass) !== JSON.stringify(two.bass) || up.treble.bars[0][15][0] !== 4) problems.push("score: using the chords' key should move only the notes outside it");
+    if (down.chords.bars.map(b => b[0]).join() !== "0:min,7:min,8:maj,3:maj" || down.treble.bars[0][15][0] !== 3) problems.push("score: using the grid's key should move the chords to it");
+    for (const x of [up, down]) if (S.chordsOtherKey(x) || x.bass.bars.flat(2).some(s => !theory.MODES[x.mode].semis.includes(pc(s)))) problems.push("score: still in two keys after choosing one");
+    for (const [m, t] of [["ionian", ["0:maj", "5:min", "10:maj"]], ["ionian", ["0:maj", "8:maj", "10:maj"]], ["aeolian", ["0:min", "7:maj", "5:maj"]]])
+      if (S.chordsOtherKey(make(m, t))) problems.push(`score: borrowed chords ${t} taken for another key`);
+  }
   /* song form: every structure makes the bars it says, linked sections stay identical whatever is done to
      one of them, and no written note is lost by choosing or changing a structure */
   {

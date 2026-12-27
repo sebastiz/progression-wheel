@@ -162,6 +162,9 @@ on the bass clef.
   with the notes they give listed beside them. Change either and the rows you can write on change to
   the new scale. Notes already written move with it: a new key transposes them, a new mode keeps each
   on its scale degree (the E of C major becomes the E♭ of C minor), and changing back restores them.
+  The placed chords move the same way (the C♯m of A major becomes the C of A minor), and so does what
+  **⤵ Fill with the progression** lays down, so melody, bassline and chords are always in one key. A song
+  from before this that has them in two says so above the grids, with a button to use either key.
 - **The melody tools.** Both parts carry the toolbar a section's melody has: **✎ Draw / ✋ Move** with all
   the selection tools (nudge, ½× and 2× time, repeat, sequence, invert, reverse, answer),
   **✦ Variation** (vary, decorate, rearrange, shuffle, reshape, syncopate), **🩺 Check** and **⚔ Duel**.
