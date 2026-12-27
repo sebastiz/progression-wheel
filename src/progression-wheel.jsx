@@ -3995,20 +3995,6 @@ export default function ProgressionWheel() {
               title="Download the score as a MIDI file — melody, bass and chords on their own tracks">⬇ MIDI</button>
           </div>
         </div>}
-        {scoreSpans.length > 0 && (
-          <div className="sctabs" role="tablist" aria-label="Song sections">
-            <button role="tab" aria-selected={!scoreOpen} className={"sctab" + (!scoreOpen ? " on" : "")}
-              onClick={() => openScoreSec(null)} title="Every section, one after another">Whole song</button>
-            {scoreSpans.map(s => (
-              <button key={s.i} role="tab" aria-selected={scoreSec === s.i}
-                className={"sctab" + (scoreSec === s.i ? " on" : "") + (nowCol >= s.from * scoreC && nowCol < s.to * scoreC ? " now" : "")}
-                style={{ borderTopColor: SEC_COL[s.t] || "#8B94A3" }} onClick={() => openScoreSec(s.i)}
-                ref={scoreSec === s.i ? showSecTab : null}
-                title={`Bars ${s.from + 1}–${s.to}` + (s.linked ? " — shares its music with the others of its kind" : s.own ? " — its own version" : "")}>
-                {s.name}{s.own ? " ✱" : ""}</button>
-            ))}
-          </div>
-        )}
         {fold("shape", scoreOpen ? `📐 Shape ${scoreOpen.name}` : "📐 Shape section",
           `${spell(tonic, tonic, effMode)} ${MODES[effMode].short} · ${score.beats}/4 · ${scoreOpen ? scoreOpen.n : scoreN} bars${sel != null ? ` · bar ${sel + 1} selected` : ""}`)}
         {scoreFold.shape && <div className="scfoldin">
@@ -4083,12 +4069,6 @@ export default function ProgressionWheel() {
               {scaleNotes.map(pc => spell(pc, tonic, effMode)).join(" ")}</span>
           </div>
         </div>}
-        {(from > scoreWin.lo || to < scoreWin.hi) && (<div className="row gridhdr">
-          <button className="mini" disabled={from === scoreWin.lo} onClick={() => scorePage(Math.max(scoreWin.lo, from - scoreView.len))}>◀</button>
-          <span className="gridname">bars {from + 1}–{to} of {scoreN}</span>
-          <button className="mini" disabled={to >= scoreWin.hi} onClick={() => scorePage(from + scoreView.len)}>▶</button>
-        </div>)}
-
         {fold("treble", `✨ Create melody for ${scoreTarget}`, "suggest, vary, octave, note length, sound")}
         {scoreFold.treble && scoreShared}
         {scoreFold.treble && <div className="row gridhdr">
@@ -4142,8 +4122,33 @@ export default function ProgressionWheel() {
         </>)}
 
         {/* Melody, chords and bass, one under the other and small enough to be on a phone's screen at
-            once: the rows share whatever height is left when everything else has had its own. */}
-        <div className="scgrids" style={{ "--rows": partRows("treble").rows.length + partRows("bass").rows.length }}>
+            once: the rows share whatever height is left when everything else has had its own. Above them, which
+            bars are showing, then the section tabs. */}
+        <div className="scgrids" style={{ "--rows": partRows("treble").rows.length + partRows("bass").rows.length,
+          "--nav": (from > scoreWin.lo || to < scoreWin.hi || scoreOpen ? 34 : 0) + (scoreSpans.length ? 42 : 0) + "px" }}>
+          {(from > scoreWin.lo || to < scoreWin.hi || scoreOpen) && <div className="scpager">
+            <button className="mini" disabled={from === scoreWin.lo && !(scoreOpen && scoreSec > 0)} aria-label="Earlier bars"
+              title="Earlier bars; from the start of a section, the section before"
+              onClick={() => from > scoreWin.lo ? scorePage(Math.max(scoreWin.lo, from - scoreView.len)) : openScoreSec(scoreSec - 1)}>◀</button>
+            <span>Bars {from + 1}–{to} of {scoreN}</span>
+            <button className="mini" disabled={to >= scoreWin.hi && !(scoreOpen && scoreSec < scoreSpans.length - 1)} aria-label="Later bars"
+              title="Later bars; from the end of a section, the section after"
+              onClick={() => to < scoreWin.hi ? scorePage(from + scoreView.len) : openScoreSec(scoreSec + 1)}>▶</button>
+          </div>}
+          {scoreSpans.length > 0 && (
+            <div className="sctabs" role="tablist" aria-label="Song sections">
+              <button role="tab" aria-selected={!scoreOpen} className={"sctab" + (!scoreOpen ? " on" : "")}
+                onClick={() => openScoreSec(null)} title="Every section, one after another">Whole song</button>
+              {scoreSpans.map(s => (
+                <button key={s.i} role="tab" aria-selected={scoreSec === s.i}
+                  className={"sctab" + (scoreSec === s.i ? " on" : "") + (nowCol >= s.from * scoreC && nowCol < s.to * scoreC ? " now" : "")}
+                  style={{ borderTopColor: SEC_COL[s.t] || "#8B94A3" }} onClick={() => openScoreSec(s.i)}
+                  ref={scoreSec === s.i ? showSecTab : null}
+                  title={`Bars ${s.from + 1}–${s.to}` + (s.linked ? " — shares its music with the others of its kind" : s.own ? " — its own version" : "")}>
+                  {s.name}{s.own ? " ✱" : ""}</button>
+              ))}
+            </div>
+          )}
           {partHead("treble", <>𝄞 <b>Melody</b></>)}
           {partGrid("treble", scoreToolKey("treble"))}
           {chordLane}
@@ -10662,7 +10667,7 @@ export default function ProgressionWheel() {
         .scfoldnote { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; font-size:var(--fs-sm); color:var(--muted); }
         .scfoldin { padding:2px 10px 8px; border-left:2px solid var(--line-2); margin:0 0 4px 6px; }
         .scfoldin .secopt, .scfoldin .secopt select { min-width:0; max-width:100%; }
-        .scgrids { --cell:clamp(10px, calc((100svh - 206px) / var(--rows) - 2px), 20px); margin-top:10px; }
+        .scgrids { --cell:clamp(10px, calc((100svh - 206px - var(--nav, 0px)) / var(--rows) - 2px), 20px); margin-top:10px; }
         .scgrids .scparthdr { margin:0; font-size:var(--fs-sm); line-height:14px; color:var(--ink); }
         .scgrids .mline { margin-top:2px; }
         .scgrids .mscroll { padding-bottom:2px; }
@@ -10671,6 +10676,10 @@ export default function ProgressionWheel() {
         .scgrids .mline > span:first-child.mnote:has(+ .scell) { height:20px; line-height:20px; }
         .scgrids .screp .mini { min-height:28px; height:28px; }
         .scgrids .scparthdr { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+        .scpager { display:flex; align-items:center; justify-content:center; gap:12px; height:30px; margin-bottom:4px; font-size:var(--fs-md); color:var(--ink); }
+        .scgrids .scpager .mini { min-height:30px; min-width:48px; padding:2px 10px; }
+        .scgrids .sctabs { margin:0 0 4px; padding-bottom:2px; }
+        .scgrids .sctab { min-height:36px; padding:4px 11px; }
         .scgrids .scparthdr .mini { min-height:30px; padding:2px 7px; font-size:var(--fs-sm); }
         .scgrids .mini.on { background:var(--ink-serif); color:var(--surface); border-color:var(--ink-serif); }
         .scmove { display:inline-flex; gap:4px; }

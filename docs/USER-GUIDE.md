@@ -185,7 +185,7 @@ on the bass clef.
 - **Bars.** **＋ 1 / ＋ 4 / ＋ 8** add bars at the end (they start silent). Tap a bar number above the
   grids to select it: insert a bar before or after it, **⧉ Duplicate** it (or **⧉ last 4** — the four
   bars ending at it, for a repeated phrase), clear it, move it with **◀ ▶**, or delete it. The grids
-  show 4, 8 or 16 bars at a time; **◀ ▶** pages through, and playback turns the page for you until you turn
+  show 4, 8 or 16 bars at a time; **◀ ▶** above the grids pages through, on into the next section, and playback turns the page for you until you turn
   to another yourself.
 - **Song structure.** The **song structure** menu lays the score out as a whole song — verse and chorus,
   with a bridge, with a pre-chorus, a ballad, AABA, a 12-bar blues, a rondo, or the structure picked in
