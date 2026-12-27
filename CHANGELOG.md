@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **Chord names over both grids.** The melody and the bassline each show the chord over every bar, at the beat it
+  starts on, and the name stays in view while you scroll along the bar.
 - **The score opens in Ableton and MuseScore.** Beside ⬇ MIDI on the Score tab, ⬇ Live Set makes an Ableton Live
   Set with melody, bass and chords on their own tracks and every section on the timeline and as a scene, and
   ⬇ MusicXML makes written music with the key signature, chord names and section names.

@@ -211,6 +211,8 @@ on the bass clef.
 - **Playing.** **▶ From the top**, or select a bar and **▶ From bar N**; the transport's Play and the
   space bar do the same on this tab, at the song's tempo. With a song structure,
   **▶ Verse 1** plays from the open section. Anything you change while it plays is heard as soon as the playhead reaches it.
+- **Chord names.** Each grid has the chords over its bars, where they start. A chord held from the bar before is
+  named again, and a fainter name is the progression's, in a bar with no chord placed.
 - **Reading it.** Both staves start with the key signature, and notes are spelled for the key, so only notes
   outside it carry a sharp, flat or natural. Rests, dots and ties are written, and there are as many bars to a
   line as fit: four on a computer, two on most phones.
