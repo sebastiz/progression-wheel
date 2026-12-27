@@ -606,17 +606,17 @@ function writeScoreBars(sc, part, from, bars, gapsOnly = false) {
 
 /* ---- per-bar view for the staff ----
    Each bar's treble events, bass events (single notes and chord stacks together) and the names of
-   the chords sounding in it. A note held over a barline is shown in both bars, as the part it
-   covers — there are no ties on this stave. */
+   the chords sounding in it, with the column each starts at (`marks`). A note held over a barline is
+   in both bars as the part each covers, listed in `out` of the first and `tied` of the second. */
 function scoreStaffBars(sc, tonic, nameOf) {
   const cols = scoreCols(sc), n = scoreBars(sc);
-  const out = Array.from({ length: n }, () => ({ tre: [], bas: [], names: [] }));
+  const out = Array.from({ length: n }, () => ({ tre: [], bas: [], names: [], marks: [] }));
   const clip = (col, dur, push) => {
     for (let c = col; c < col + dur;) {
       const bar = Math.floor(c / cols), on = c % cols;
       if (bar >= n) break;
       const d = Math.min(col + dur - c, cols - on);
-      push(bar, on, d, c === col);
+      push(bar, on, d, c === col, c + d < col + dur && bar + 1 < n);
       c += d;
     }
   };
@@ -624,16 +624,16 @@ function scoreStaffBars(sc, tonic, nameOf) {
     if (sc[part].mute) continue;
     for (const nt of partNotes(sc[part].bars)) {
       const midi = partMidi(sc, part, tonic, nt.semi);
-      clip(nt.col, nt.dur, (bar, on, dur) =>
-        out[bar][part === "treble" ? "tre" : "bas"].push({ on, dur, mids: [midi], kind: "note" }));
+      clip(nt.col, nt.dur, (bar, on, dur, first, more) =>
+        out[bar][part === "treble" ? "tre" : "bas"].push({ on, dur, mids: [midi], kind: "note", first, more }));
     }
   }
   for (const ch of chordSpans(sc.chords.bars)) {
     const mids = chordVoicing(ch.r, ch.q, tonic);
-    clip(ch.col, ch.dur, (bar, on, dur, first) => {
-      if (!sc.chords.mute) out[bar].bas.push({ on, dur, mids, kind: "chord" });
+    clip(ch.col, ch.dur, (bar, on, dur, first, more) => {
+      if (!sc.chords.mute) out[bar].bas.push({ on, dur, mids, kind: "chord", first, more });
       const nm = nameOf(ch.r, ch.q);
-      if (first || on === 0) out[bar].names.push(nm);
+      if (first || on === 0) { out[bar].names.push(nm); out[bar].marks.push({ on, name: nm }); }
     });
   }
   // stack whatever shares an onset and a length, the way the melody stave does
@@ -641,12 +641,13 @@ function scoreStaffBars(sc, tonic, nameOf) {
     const g = {};
     evs.forEach(e => {
       const k = e.on + "_" + e.dur;
-      const x = g[k] = g[k] || { on: e.on, dur: e.dur, mids: [], chordMids: new Set() };
-      e.mids.forEach(m => { if (!x.mids.includes(m)) x.mids.push(m); if (e.kind === "chord") x.chordMids.add(m); });
+      const x = g[k] = g[k] || { on: e.on, dur: e.dur, mids: [], chordMids: new Set(), out: new Set(), tied: new Set() };
+      e.mids.forEach(m => { if (!x.mids.includes(m)) x.mids.push(m); if (e.kind === "chord") x.chordMids.add(m);
+        if (e.more) x.out.add(m); if (!e.first) x.tied.add(m); });
     });
     return Object.values(g).map(x => ({ ...x, mids: x.mids.sort((a, b) => a - b) })).sort((a, b) => a.on - b.on || a.dur - b.dur);
   };
-  return out.map(m => ({ tre: merge(m.tre), bas: merge(m.bas), names: m.names }));
+  return out.map(m => ({ tre: merge(m.tre), bas: merge(m.bas), names: m.names, marks: m.marks }));
 }
 
 /* ---- save / link packing ----

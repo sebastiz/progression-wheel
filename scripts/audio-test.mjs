@@ -21,6 +21,7 @@ import * as alsFx from "../src/als-fx.js";
 import * as exportState from "../src/export-state.js";
 import * as hook from "../src/hook.js";
 import * as scoreMod from "../src/score.js";
+import * as notationMod from "../src/notation.js";
 
 const M = { ...theory, ...patterns, ...audio, ...midiMod, ...melody, ...song, ...wav, ...progs, ...zip, ...arrange, ...arrTpl, ...trackPresets, ...als, ...alsFx, ...exportState, ...hook, ...scoreMod };
 // the component source, read as text for the shape guard at the end
@@ -4303,7 +4304,7 @@ console.log(`drum patterns: ${drum16} at sixteenths`);
    declares something but forgets to export it, and the component referencing a module's symbol
    without importing it (esbuild assumes it's a global and says nothing). Both are cheap to check. */
 {
-  const MODS = ["theory.js", "progressions.js", "patterns.js", "audio.js", "midi.js", "pitch.js", "melody.js", "song.js", "wav.js", "zip.js", "arrange.js", "arrange-templates.js", "track-presets.js", "als.js", "als-template.js", "progressions.js", "export-state.js", "hook.js", "score.js"];
+  const MODS = ["theory.js", "progressions.js", "patterns.js", "audio.js", "midi.js", "pitch.js", "melody.js", "song.js", "wav.js", "zip.js", "arrange.js", "arrange-templates.js", "track-presets.js", "als.js", "als-template.js", "progressions.js", "export-state.js", "hook.js", "score.js", "notation.js"];
   const strip = t => t
     .replace(/\/\*[\s\S]*?\*\//g, " ").replace(/(?<![:\w])\/\/[^\n]*/g, " ")
     .replace(/"(?:[^"\\\n]|\\.)*"/g, '""').replace(/'(?:[^'\\\n]|\\.)*'/g, "''")
@@ -4678,6 +4679,24 @@ console.log(`drum patterns: ${drum16} at sixteenths`);
   // and the staff view lines up with the bars
   const meas = S.scoreStaffBars(sc, 0, (r, q) => r + q);
   if (meas.length !== 12 || meas[1].names[0] !== "0maj" || !meas[2].bas.length) problems.push("score: staff measures misaligned");
+  // the stave: the right signature, no accidental inside the key, and lengths that add up
+  {
+    const N = notationMod, up = [0, 2, 4, 5, 7, 9, 11];
+    const count = (t, m) => N.staffKey(t, m).sig;
+    [[0, "ionian", 0], [9, "ionian", 3], [9, "aeolian", 0], [5, "ionian", -1], [2, "dorian", 0], [6, "ionian", 6], [1, "ionian", -5], [4, "aeolian", 1]]
+      .forEach(([t, m, n]) => { if (count(t, m) !== n) problems.push(`stave: ${t} ${m} has ${count(t, m)} in its signature, wanted ${n}`); });
+    for (let t = 0; t < 12; t++) for (const m of theory.MODE_IDS.filter(x => x !== "flamenco")) {
+      const K = N.staffKey(t, m), mids = theory.MODES[m].semis.map(s => 60 + t + s);
+      if (N.barAccidentals(K, mids.map((x, i) => ({ on: i, mids: [x] }))).some(a => a.size)) problems.push(`stave: a note of ${t} ${m} was given an accidental`);
+      if (new Set(mids.map(x => N.staffStep(K, x))).size !== 7) problems.push(`stave: ${t} ${m} does not use each letter once`);
+    }
+    const A = N.barAccidentals(N.staffKey(9, "ionian"), [{ on: 0, mids: [60] }, { on: 1, mids: [60] }, { on: 2, mids: [61] }, { on: 3, mids: [60], tied: new Set([60]) }]).map(a => [...a.values()].join());
+    if (A.join("|") !== "0||1|") problems.push(`stave: accidentals in a bar came out ${A.join("|")}`);
+    for (const sub of [2, 4]) for (const beats of [2, 3, 4, 5, 6]) for (let on = 0; on < beats * sub; on++) for (let d = 1; on + d <= beats * sub; d++) for (const rest of [false, true]) {
+      const v = N.noteValues(on, d, sub, beats * sub, rest);
+      if (v.reduce((a, x) => a + x.dur, 0) !== d || v[0].on !== on) problems.push(`stave: ${d} columns from ${on} split wrongly`);
+    }
+  }
   const midi = M.midiBytes(120, 4, Array.from({ length: 12 }, () => ({ chord: { root: 0, quality: "maj" } })), () => null,
     [{ cols: S.scoreMidiParts(sc, 0).treble, program: 0, name: "Melody" }], "acoustic", 2, null,
     { skipChords: true, pad: { notes: S.scoreMidiParts(sc, 0).chordNotes, program: 0 }, padName: "Chords" });

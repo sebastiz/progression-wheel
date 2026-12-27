@@ -211,6 +211,9 @@ on the bass clef.
 - **Playing.** **▶ From the top**, or select a bar and **▶ From bar N**; the transport's Play and the
   space bar do the same on this tab, at the song's tempo. With a song structure,
   **▶ Verse 1** plays from the open section. Anything you change while it plays is heard as soon as the playhead reaches it.
+- **Reading it.** Both staves start with the key signature, and notes are spelled for the key, so only notes
+  outside it carry a sharp, flat or natural. Rests, dots and ties are written, and there are as many bars to a
+  line as fit: four on a computer, two on most phones.
 - **The staff.** **𝄞 Staff** draws the score underneath as you write — the melody on the treble
   staff, the bassline and the chords (in gold) on the bass staff, chord symbols and bar numbers above.
 - **⬇ MIDI** exports melody, bass and chords on named tracks, in the score's time signature and the
