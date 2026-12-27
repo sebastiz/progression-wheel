@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- **Tools under every bar on the Score tab.** Beside 🔁 Repeat: ✋ move the bar's notes, ⧉ copy it, 📋 paste
+  over any other bar in either part, and ▼8 ▲8 to move that one bar by an octave.
 - **The bass can have the tune.** ✨ Suggest bassline now offers every melody pattern as well as the classic
   basslines, with its own rhythm and start note.
 - **Melody and bassline on one phone screen.** The Score tab's grids now sit together below the panels, with

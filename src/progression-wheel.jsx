@@ -8,7 +8,7 @@ import { midiBytes, parseMidiMelody } from "./midi.js";
 import { ALS_COLORS, alsBytes } from "./als.js";
 import { REC_SOURCES, hzToMidiF, recDetectPitch, recToEvents, recTrackNotes } from "./pitch.js";
 import { decodeSong, encodeSong, makeSong, songBeats, songMelos, songScore, unpackBeats } from "./song.js";
-import { SCORE_ADD_SECTIONS, SCORE_FORMS, SCORE_SECTIONS, addSection, applyForm, dropForm, formOf, formSpans, moveSection, ownSection, removeSection, resizeSection, sectionOp, syncForm, SCORE_BASSLINES, SCORE_BEATS, SCORE_STEPS, SCORE_CHORD_STYLES, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, parseChordTok, partMidi, playedNotes, NOTE_FEELS, removeBars, repeatBar, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreSteps, scoreWritten, setScoreMeter, stepsToScore, suggestBassline, writeScoreBars } from "./score.js";
+import { SCORE_ADD_SECTIONS, SCORE_FORMS, SCORE_SECTIONS, addSection, applyForm, dropForm, formOf, formSpans, moveSection, ownSection, removeSection, resizeSection, sectionOp, syncForm, SCORE_BASSLINES, SCORE_BEATS, SCORE_STEPS, SCORE_CHORD_STYLES, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, parseChordTok, partMidi, playedNotes, NOTE_FEELS, removeBars, repeatBar, octaveBar, copyScoreBar, pasteBar, SCORE_LOW, SCORE_HIGH, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreSteps, scoreWritten, setScoreMeter, stepsToScore, suggestBassline, writeScoreBars } from "./score.js";
 import { LSEP, tonicNear, ARPS, ARP_BY_ID, ARP_RATES, GATES, GATE_BY_ID, MEL_GRIDS, gridSub, hash01, layerFx, LAYER_DEFAULT_INSTR, LAYER_DEFAULT_OCT, LAYER_DEFAULT_VOL, LAYER_INK, LAYER_NAMES, LAYER_OCT_MAX, LAYER_OCT_MIN, MAX_LAYERS, MELODY_PATTERNS, MOD_GROUPS, MODS, MOD_BY_KEY, LFO_RATES, ECHO_TIMES, euclidHit, modOf, modCount, NARRATIVES, RHYTHMS, ROLE_RHYTHM, blankBars, layerGain, rescaleBar, rhythmSpots, varyBars, varyPass, varyWithin, varyWithinPick, varyWhole, VARIATIONS, DECORATE_VARIATIONS, decorateSection, REARRANGE_VARIATIONS, shufflePitches, RESHAPE_TYPES, partMoveOf, DRUM_MOVES, fillHitAt } from "./melody.js";
 import { SYNC_LEVELS, bassRiffBars, hookPool, hookReport, mutateHook, riffShapeName, syncopateBars } from "./hook.js";
 import { makeZip, safeName } from "./zip.js";
@@ -782,6 +782,7 @@ export default function ProgressionWheel() {
   const [scoreChord, setScoreChord] = useState("");   // the chord-lane token being placed
   const [scoreChrom, setScoreChrom] = useState(false); // show every semitone, not just the key's
   const [scoreStaff, setScoreStaff] = useState(true);
+  const [scoreClip, setScoreClip] = useState(null);     // the copied bar, kept until another is copied
   const [scoreFold, setScoreFold] = useState({});      // which of the tab's panels are open: song, shape, treble, chords, bass
   const [scoreTones, setScoreTones] = useState(true);  // light up the current chord's notes on the bass grid
   const [scoreLoop, setScoreLoop] = useState(false);
@@ -3472,6 +3473,26 @@ export default function ProgressionWheel() {
     setScore(fn);
     setIoNote(`Bar ${bar + 1} of the ${part === "bass" ? "bassline" : "melody"} repeated for ${n} more bar${n > 1 ? "s" : ""}. ↶ puts it back.`);
   };
+  /* ✋ under a bar: select its notes and switch to Move, so they can be dragged or nudged as one. The
+     Move tools only reach the bars being worked on, so those widen when this bar is not among them. */
+  const scoreHeld = (part, bar) => {
+    const at = melMove && scoreAt(melSel.key);
+    return !!at && at.part === part && Object.keys(melSel.notes).some(k => at.from + Math.floor(+k.split(":")[0] / at.cols) === bar);
+  };
+  const scoreLetGo = () => { setMelMove(false); setMelSel({ key:"", layer:0, notes:{} }); };
+  const scoreGrab = (part, bar) => {
+    if (scoreHeld(part, bar)) { scoreLetGo(); return; }
+    let key = scoreToolKey(part), at = scoreAt(key);
+    if (bar < at.from || bar >= at.from + at.count) {
+      const whole = scoreSpans.length > 0;
+      const [lo, n] = whole ? [scoreWin.lo, scoreWin.hi - scoreWin.lo] : [scoreFrom, scoreTo - scoreFrom];
+      setScoreSug(v => ({ ...v, where: whole ? "sec" : "view" }));
+      key = `@${part}:${lo}:${n}:${scoreC}:${score.sub}`; at = scoreAt(key);
+    }
+    const notes = {};
+    scoreSteps([score[part].bars[bar]], scaleSemis)[0].forEach((cell, c) => cell.forEach(d => { notes[nKey((bar - at.from) * scoreC + c, d)] = true; }));
+    setMelMove(true); setMelSel({ key, layer: SCORE_PARTS.indexOf(part), notes });
+  };
   // bars go on the end of the open section, or of the last one when the whole song is showing
   const scoreGrow = scoreOpen || scoreSpans[scoreSpans.length - 1] || null;
   const scoreAppend = k => {
@@ -3638,7 +3659,8 @@ export default function ProgressionWheel() {
   /* ---- the Score tab's page ---- */
   const scorePanel = () => {
     const from = scoreFrom, to = scoreTo, vis = to - from, colsV = vis * scoreC;
-    const tpl = `${GRID_GUT}px repeat(${colsV}, minmax(${melCell}px,1fr))`;
+    // a bar is never narrower than the six tools under it
+    const tpl = `${GRID_GUT}px repeat(${colsV}, minmax(${Math.max(melCell, Math.ceil(188 / scoreC) - 4)}px,1fr))`;
     const nowCol = playing && scorePos >= 0 ? scorePos : -1;
     const sel = scoreSel != null && scoreSel < scoreN ? scoreSel : null;
     const selSec = sel != null && scoreSpans.find(x => sel >= x.from && sel < x.to);
@@ -3698,10 +3720,10 @@ export default function ProgressionWheel() {
           </label>),
       });
     };
-    /* Under each bar: say it again, for as many bars as you pick, in this part only. It stays inside the
-       bar's own section, which grows when there is no room left. ↶ sits at the head of the row, where
-       it does not scroll away, for when the result is not wanted. */
-    const repeatRow = part => (
+    /* Under each bar, what can be done to it, in this part only: repeat it, take hold of its notes, copy
+       it, paste over it, or move it by an octave. ↶ sits at the head of the row, where it does not
+       scroll away, for when the result is not wanted. */
+    const barTools = part => (
       <div className="mline screp" style={{ gridTemplateColumns: tpl }}>
         <span><button className="mini" onClick={undo} disabled={!past.length} aria-label="Undo the last change"
           title="Undo the last change">↶</button></span>
@@ -3709,17 +3731,46 @@ export default function ProgressionWheel() {
           const bar = from + k, sp = scoreSpans.find(x => bar >= x.from && bar < x.to);
           const left = (sp ? sp.to : scoreN) - bar - 1, empty = !score[part].bars[bar].some(c => c.length);
           const counts = [...new Set([1, 2, 3, 4, 7, left])].filter(n => n > 0 && (n <= left || n <= 4)).sort((a, b) => a - b);
+          const of = `bar ${bar + 1} of the ${part === "bass" ? "bassline" : "melody"}`;
+          const copied = scoreClip && scoreClip.part === part && scoreClip.at === bar;
+          const canPaste = scoreClip && scoreClip.cols === scoreC;
+          const oct = d => octaveBar(score, part, bar, d) !== score;
           return (
-            <select key={bar} value="" disabled={empty} style={{ gridColumn: `span ${scoreC}` }}
-              aria-label={`Repeat bar ${bar + 1} of the ${part === "bass" ? "bassline" : "melody"}`}
-              title={empty ? "Nothing in this bar to repeat yet" : `Copy bar ${bar + 1} over the bars after it`}
-              onChange={e => { const n = +e.target.value; if (n) scoreRepeat(part, bar, n); }}>
-              <option value="">🔁 Repeat</option>
-              {counts.map(n => <option key={n} value={n}>{n === left && n > 1 ? `to the end of ${sp ? sp.name : "the score"} (${n} bars)`
-                : `${n} more bar${n > 1 ? "s" : ""}${n > left ? ` (adds ${n - left})` : ""}`}</option>)}
-            </select>
+            <div key={bar} className="scbt" style={{ gridColumn: `span ${scoreC}` }}>
+              <span className="mini scrp" aria-hidden={empty}>🔁
+                <select value="" disabled={empty} aria-label={"Repeat " + of}
+                  title={empty ? "Nothing in this bar to repeat yet" : `Copy bar ${bar + 1} over the bars after it`}
+                  onChange={e => { const n = +e.target.value; if (n) scoreRepeat(part, bar, n); }}>
+                  <option value="">Repeat this bar for…</option>
+                  {counts.map(n => <option key={n} value={n}>{n === left && n > 1 ? `to the end of ${sp ? sp.name : "the score"} (${n} bars)`
+                    : `${n} more bar${n > 1 ? "s" : ""}${n > left ? ` (adds ${n - left})` : ""}`}</option>)}
+                </select></span>
+              <button className={"mini" + (scoreHeld(part, bar) ? " on" : "")} disabled={empty} onClick={() => scoreGrab(part, bar)}
+                aria-label={"Move the notes in " + of} aria-pressed={scoreHeld(part, bar)}
+                title="Move: takes hold of this bar's notes, ready to drag. Tap again to finish">✋</button>
+              <button className={"mini" + (copied ? " on" : "")} disabled={empty} onClick={() => setScoreClip(copyScoreBar(score, part, bar))}
+                aria-label={"Copy " + of} title="Copy this bar">⧉</button>
+              <button className="mini" disabled={!canPaste} onClick={() => setScore(sc => pasteBar(sc, part, bar, scoreClip))}
+                aria-label={"Paste over " + of} title={!scoreClip ? "Copy a bar first" : canPaste
+                  ? `Replace this bar with bar ${scoreClip.at + 1} of the ${scoreClip.part === "bass" ? "bassline" : "melody"}` : "The copied bar is a different length"}>📋</button>
+              <button className="mini" disabled={!oct(-1)} onClick={() => setScore(sc => octaveBar(sc, part, bar, -1))}
+                aria-label={"Down an octave, " + of} title="This bar down an octave">▼8</button>
+              <button className="mini" disabled={!oct(1)} onClick={() => setScore(sc => octaveBar(sc, part, bar, 1))}
+                aria-label={"Up an octave, " + of} title="This bar up an octave">▲8</button>
+            </div>
           );
         })}
+      </div>
+    );
+    // while notes are held: nudge them without dragging, and the way out
+    const holding = part => melMove && melSel.key && melSel.layer === SCORE_PARTS.indexOf(part) && Object.keys(melSel.notes).length > 0;
+    const partHead = (part, label) => (
+      <div className="scparthdr">{label}
+        {holding(part) && <span className="scmove">
+          {[["◀", -1, 0, "Earlier"], ["▶", 1, 0, "Later"], ["▼", 0, -1, "Down a step"], ["▲", 0, 1, "Up a step"]].map(([g, dc, dd, t]) =>
+            <button key={g} className="mini" onClick={() => nudgeMel(dc, dd)} aria-label={t} title={t}>{g}</button>)}
+        </span>}
+        {(holding(part) || (melMove && part === "treble" && !holding("bass"))) && <button className="mini on" onClick={scoreLetGo} title="Finish moving and go back to drawing">✓ Done moving</button>}
       </div>
     );
     const partRows = part => {
@@ -3729,8 +3780,11 @@ export default function ProgressionWheel() {
          the lane, or the progression in a bar that has none. A borrowed chord's own notes get a row. */
       const tones = part === "bass" && scoreTones ? scoreChordMap(score, scoreLoopChords()).slice(from, to).flat()
         .map(ch => ch && new Map(chordIvs(ch.q).map((iv, k) => [(ch.r + iv) % 12, k ? 1 : 0]))) : null;
-      const rows = [...Array(SCORE_ROWS).keys()].reverse()
-        .filter(s => scoreChrom || scaleSemis.includes(s % 12) || used.has(s) || (tones && tones.some(t => t && t.has(s % 12))));
+      // rows beyond the two octaves appear only as far as the notes on screen reach
+      const seen = score[part].bars.slice(from, to).flat().flat();
+      const top = Math.max(SCORE_ROWS - 1, ...seen), low = Math.min(0, ...seen), pc = s => ((s % 12) + 12) % 12;
+      const rows = Array.from({ length: top - low + 1 }, (_, i) => top - i)
+        .filter(s => scoreChrom || scaleSemis.includes(pc(s)) || used.has(s) || (tones && tones.some(t => t && t.has(pc(s)))));
       return { rows, tones };
     };
     const partGrid = (part, key) => {
@@ -3746,8 +3800,8 @@ export default function ProgressionWheel() {
           {part === "treble" && barHeader}
           {rows.map(semi => {
             const midi = partMidi(score, part, tonic, semi);
-            const inKey = scaleSemis.includes(semi % 12);
-            const deg = inKey ? scaleSemis.indexOf(semi % 12) + 7 * Math.floor(semi / 12) : -1;
+            const inKey = scaleSemis.includes(((semi % 12) + 12) % 12);
+            const deg = inKey && semi >= 0 && semi < SCORE_ROWS ? scaleSemis.indexOf(semi % 12) + 7 * Math.floor(semi / 12) : -1;
             return (
               <div key={semi} className="mline" style={{ gridTemplateColumns: tpl }}>
                 <span className={"mnote" + (semi % 12 === 0 ? " stonic" : "") + (inKey ? "" : " soff")}
@@ -3761,7 +3815,7 @@ export default function ProgressionWheel() {
                   const isSel = mine && melSel.notes[nKey(c, deg)];
                   const inBox = can && melBox && melBox.key === key && c >= melBox.c0 && c <= melBox.c1 && deg >= melBox.d0 && deg <= melBox.d1;
                   const isGhost = mine && melGhost && melGhost.key === key && melSel.notes[nKey(c - melGhost.dc, deg - melGhost.dd)];
-                  const tone = tones && tones[i] ? tones[i].get(semi % 12) : undefined;
+                  const tone = tones && tones[i] ? tones[i].get(((semi % 12) + 12) % 12) : undefined;
                   // neighbouring cells of one pitch are one held note, and are drawn as one
                   const at1 = k => k >= 0 && k < colsV && score[part].bars[from + Math.floor(k / scoreC)][k % scoreC].includes(semi);
                   const tie = on ? (at1(i - 1) ? " tiel" : "") + (at1(i + 1) ? " tier" : "") : "";
@@ -3786,7 +3840,7 @@ export default function ProgressionWheel() {
               </div>
             );
           })}
-          {repeatRow(part)}
+          {barTools(part)}
         </div>
       );
     };
@@ -4090,10 +4144,10 @@ export default function ProgressionWheel() {
         {/* Melody, chords and bass, one under the other and small enough to be on a phone's screen at
             once: the rows share whatever height is left when everything else has had its own. */}
         <div className="scgrids" style={{ "--rows": partRows("treble").rows.length + partRows("bass").rows.length }}>
-          <div className="scparthdr">𝄞 <b>Melody</b></div>
+          {partHead("treble", <>𝄞 <b>Melody</b></>)}
           {partGrid("treble", scoreToolKey("treble"))}
           {chordLane}
-          <div className="scparthdr">𝄢 <b>Bassline</b></div>
+          {partHead("bass", <>𝄢 <b>Bassline</b></>)}
           {partGrid("bass", scoreToolKey("bass"))}
         </div>
 
@@ -10608,14 +10662,23 @@ export default function ProgressionWheel() {
         .scfoldnote { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; font-size:var(--fs-sm); color:var(--muted); }
         .scfoldin { padding:2px 10px 8px; border-left:2px solid var(--line-2); margin:0 0 4px 6px; }
         .scfoldin .secopt, .scfoldin .secopt select { min-width:0; max-width:100%; }
-        .scgrids { --cell:clamp(10px, calc((100svh - 202px) / var(--rows) - 2px), 20px); margin-top:10px; }
+        .scgrids { --cell:clamp(10px, calc((100svh - 206px) / var(--rows) - 2px), 20px); margin-top:10px; }
         .scgrids .scparthdr { margin:0; font-size:var(--fs-sm); line-height:14px; color:var(--ink); }
         .scgrids .mline { margin-top:2px; }
         .scgrids .mscroll { padding-bottom:2px; }
         .scgrids .mcell:not(.scell) { height:var(--cell); box-sizing:border-box; }
         .scgrids .mnote { font-size:var(--fs-xs); line-height:var(--cell); height:var(--cell); overflow:hidden; box-sizing:content-box; padding-top:1px; padding-bottom:1px; margin:-1px 0; }
         .scgrids .mline > span:first-child.mnote:has(+ .scell) { height:20px; line-height:20px; }
-        .scgrids .screp select, .scgrids .screp .mini { min-height:26px; height:26px; }
+        .scgrids .screp .mini { min-height:28px; height:28px; }
+        .scgrids .scparthdr { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+        .scgrids .scparthdr .mini { min-height:30px; padding:2px 7px; font-size:var(--fs-sm); }
+        .scgrids .mini.on { background:var(--ink-serif); color:var(--surface); border-color:var(--ink-serif); }
+        .scmove { display:inline-flex; gap:4px; }
+        .scbt { display:flex; gap:2px; min-width:0; }
+        .screp .scbt .mini { flex:1 1 0; min-width:0; max-width:44px; padding:0; display:flex; align-items:center; justify-content:center; font-size:var(--fs-md); }
+        .scrp { position:relative; }
+        .scrp select { position:absolute; inset:0; opacity:0; }
+        .screp .scbt .scrp:has(select:disabled) { opacity:.4; }
         /* on a phone the Score tab's transport is one line, so the grids get the height */
         @media (max-width:640px) {
           .toptransport.slim { flex-wrap:nowrap; gap:6px; padding:6px 8px; }
@@ -10624,9 +10687,8 @@ export default function ProgressionWheel() {
           .toptransport.slim .bpmval { white-space:nowrap; }
           .toptransport.slim .row { flex-wrap:nowrap; }
         }
-        .screp select { min-width:0; width:100%; min-height:32px; margin-top:2px; padding:2px 4px; font-family:inherit; font-size:var(--fs-sm); cursor:pointer;
+        .screp select { min-width:0; width:100%; height:100%; padding:0; font-family:inherit; font-size:var(--fs-sm); cursor:pointer;
           color:var(--ink); background:var(--bg); border:1px solid var(--line-2); border-radius:var(--r-sm); }
-        .screp select:disabled { opacity:.35; cursor:default; }
         .screp .mini { width:100%; min-height:32px; padding:2px 0; }
         .mcell.tier { margin-right:-5px; border-right:none; border-top-right-radius:0; border-bottom-right-radius:0; }
         .mcell.tiel { border-left:none; border-top-left-radius:0; border-bottom-left-radius:0; }

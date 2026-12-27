@@ -20,6 +20,10 @@ import { MODES, chordIvs } from "./theory.js";
    chord at the top of a bar holds the whole bar without having to be painted across it. */
 
 const SCORE_ROWS = 25;                       // two octaves and the top tonic, per part
+/* A bar moved by an octave can leave those two octaves, so a note may sit up to one octave either side
+   of them. The grid grows rows to show it; the melody tools, which work inside the two, leave it be. */
+const SCORE_LOW = -12, SCORE_HIGH = SCORE_ROWS - 1 + 12;
+const inRows = s => s >= 0 && s < SCORE_ROWS;
 const SCORE_PARTS = ["treble", "bass"];
 const SCORE_BEATS = [2, 3, 4, 5, 6];
 const SCORE_SUBS = [[2, "8ths"], [4, "16ths"]];
@@ -405,6 +409,21 @@ function repeatBar(sc, part, at, times) {
   return { ...out, [part]: { ...out[part], bars: out[part].bars.map((b, i) =>
     i > at && i <= at + times ? sc[part].bars[at].map(c => [...c]) : b) } };
 }
+// one bar of one part, up or down an octave; unchanged when any of its notes has no further to go
+function octaveBar(sc, part, at, dir) {
+  const bar = sc[part].bars[at], all = bar.flat().map(s => s + 12 * dir);
+  if (!all.length || all.some(s => s < SCORE_LOW || s > SCORE_HIGH)) return sc;
+  return { ...sc, [part]: { ...sc[part], bars: sc[part].bars.map((b, i) => i === at ? b.map(c => c.map(s => s + 12 * dir)) : b) } };
+}
+/* Copy and paste. A copied bar remembers the mode it was written in, so pasted after a change of mode
+   it lands in the new scale as if it had been there all along; the key needs nothing, because notes
+   are kept as distances from it. It replaces the bar it lands on, in that part only. */
+const copyScoreBar = (sc, part, at) => ({ part, at, cols: scoreCols(sc), mode: sc.mode, bar: sc[part].bars[at].map(c => [...c]) });
+function pasteBar(sc, part, at, clip) {
+  if (!clip || clip.cols !== scoreCols(sc)) return sc;
+  const [bar] = scoreInMode({ mode: clip.mode, treble: { bars: [clip.bar] }, bass: { bars: [] } }, sc.mode).treble.bars;
+  return { ...sc, [part]: { ...sc[part], bars: sc[part].bars.map((b, i) => i === at ? bar.map(c => [...c]) : b) } };
+}
 /* ---- how much of the score is written ----
    Bars from the top to the last one with anything placed in it — what 🔁 Loop goes round when it is
    not told where to turn back, so the empty bars waiting at the end are not played as silence. A
@@ -437,14 +456,14 @@ function scoreChordMap(sc, loop = []) {
 }
 /* The melody tools work in scale steps, so the score's parts are handed to them that way: 0 is the
    tonic at the bottom of the grid, 7 the one above it, 14 the top. Notes outside the key have no
-   step; they are left out on the way in and put back where they were on the way out. */
+   step, and nor do notes moved outside the two octaves; they are left out on the way in and put back where they were on the way out. */
 const SCORE_STEPS = 15;
 const scoreSteps = (bars, semis) => bars.map(bar => bar.map(cell => cell
-  .map(s => { const i = semis.indexOf(s % 12); return i < 0 ? null : i + 7 * Math.floor(s / 12); })
+  .map(s => { const i = inRows(s) ? semis.indexOf(s % 12) : -1; return i < 0 ? null : i + 7 * Math.floor(s / 12); })
   .filter(d => d != null)));
 const stepsToScore = (degBars, semis, old = []) => degBars.map((bar, b) => bar.map((cell, c) => [
   ...cell.map(d => semis[d % 7] + 12 * Math.floor(d / 7)),
-  ...((old[b] && old[b][c]) || []).filter(s => !semis.includes(s % 12))]));
+  ...((old[b] && old[b][c]) || []).filter(s => !inRows(s) || !semis.includes(s % 12))]));
 /* A melody pattern writes scale degrees inside one octave; the score has two. This lays each degree
    in whichever octave keeps the line moving smoothly, with a gentle pull to the middle of the grid
    so it does not drift off an end. Only the key's own notes can come out, because only the scale's
@@ -679,4 +698,4 @@ function chordHits(sc, ch) {
   return out;
 }
 
-export { SCORE_ADD_SECTIONS, SCORE_FORMS, SCORE_SECTIONS, addSection, applyForm, dropForm, formOf, formSpans, moveSection, ownSection, removeSection, resizeSection, sectionOp, syncForm, SCORE_BASSLINES, SCORE_BEATS, SCORE_STEPS, SCORE_CHORD_STYLES, SCORE_MAX_BARS, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, blankScoreBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, packScore, parseChordTok, partBase, partMidi, partNotes, playedNotes, NOTE_FEELS, removeBars, repeatBar, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreSteps, scoreWritten, setScoreMeter, stepsToScore, suggestBassline, unpackScore, writeScoreBars };
+export { SCORE_ADD_SECTIONS, SCORE_FORMS, SCORE_SECTIONS, addSection, applyForm, dropForm, formOf, formSpans, moveSection, ownSection, removeSection, resizeSection, sectionOp, syncForm, SCORE_BASSLINES, SCORE_BEATS, SCORE_STEPS, SCORE_CHORD_STYLES, SCORE_MAX_BARS, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, blankScoreBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, packScore, parseChordTok, partBase, partMidi, partNotes, playedNotes, NOTE_FEELS, removeBars, repeatBar, octaveBar, copyScoreBar, pasteBar, SCORE_LOW, SCORE_HIGH, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreSteps, scoreWritten, setScoreMeter, stepsToScore, suggestBassline, unpackScore, writeScoreBars };
