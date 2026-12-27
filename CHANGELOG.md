@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- **The written music reads as written music.** The stave has a key signature, on every line and in both clefs,
+  and notes are spelled for the key (F♯ in A major, not G♭), with sharps, flats and naturals only where they are
+  needed. Rests, dotted notes and ties are written, barlines line up from one line to the next, chord names
+  stand over the beat they start on, and a phone shows two bars to a line at a size that can be read.
 - **Chords always follow the key.** On the Score tab a change of mode now moves the placed chords along with the
   melody and bassline, and Fill with the progression, chord notes and Suggest use the progression in the song's
   own mode. A song already holding chords from another key offers to put everything in either one. Diminished

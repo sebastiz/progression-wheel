@@ -1,4 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from "react";
+import { GLYPHS, GLYPH_BASE, GLYPH_GAP, barAccidentals, barRests, noteValues, staffKey, staffStep } from "./notation.js";
 import { FUNC_MAJOR, FUNC_MINOR, MAJOR_NUM, MAJOR_SIG, MINOR_NUM, MODES, MODE_IDS, QSUF, SEMI_NAME, chordIvs, chordName, famMin, modeFamily, modeId, posOf, spell } from "./theory.js";
 import { CATEGORIES, GENRE_GROUPS, LETTER_WORD, PAR_SONGS, PLANS, PROGRESSIONS, SEC_SONGS, SONG_KEYS, STRUCTURES, STRUCT_FAMILIES, UNIVERSAL, letterFor, progListFor } from "./progressions.js";
 import { BASS, BASS_IV, PERCS, STYLE_PRESETS, PERC_VOICES, PERC_ORDER, PERC_MIDI, PERC_KITS, BPM_DEFAULT, DRUMS, DRUM_CUTS, DRUM_MIDI, DRUM_VOICES, METERS, METER_BY_ID, beatFrom, beatHits, beatSteps, beatToggle, blankBeat, drumFitsMeter, meterOf, DRUM_DEFAULT, DRUM_KITS, KIT_DEFAULT, PATTERNS, PATTERN_DEFAULT, PUMPS, PUMP_AMT, PUMP_DEFAULT, accentAt, beatsOf, drumBeatsOf, lcm, sampleAt, stepAt, subOf } from "./patterns.js";
@@ -117,13 +118,6 @@ function PianoDiagram({ root, quality }) {
 const chordKeyOf = c => c.inserted ? c.baseName : "b" + c.bi;
 
 /* ===== staff notation ===== */
-// pitch-class → [letter index (C=0..B=6), accidental] following SEMI_NAME's flat spelling
-const SPELL = [[0,0],[1,-1],[1,0],[2,-1],[2,0],[3,0],[3,1],[4,0],[5,-1],[5,0],[6,-1],[6,0]];
-const LETTER = ["C","D","E","F","G","A","B"];
-// diatonic staff step of a MIDI note (C4=60 → 28); one step = one line-or-space
-const stepOfMidi = m => (Math.floor(m / 12) - 1) * 7 + SPELL[((m % 12) + 12) % 12][0];
-const accOfMidi = m => SPELL[((m % 12) + 12) % 12][1];
-const noteName = m => LETTER[SPELL[((m % 12) + 12) % 12][0]] + ["𝄫","♭","","♯","𝄪"][accOfMidi(m) + 2];
 const GUITAR_OPEN = [64, 59, 55, 50, 45, 40];   // strings 1(high E)..6(low E), MIDI of open
 // pick a comfortable string/fret for a note, preferring the first five frets (open position) so the
 // line spreads across the strings instead of climbing the high E. `used` = strings already taken by
@@ -156,232 +150,225 @@ function tabOctaveShift(allMids) {
 // One measure worth of notation. `mel` = [{on, dur, mids:[...]}], onset and duration in grid
 // columns. `sub` is columns per beat (2 = eighths, 4 = sixteenths), which is what turns a column
 // count into an actual note value — one column is an eighth on one grid and a sixteenth on the other.
-function NotationScore({ measures, instr, meloBeats, sub = 2, perSystem = 4 }) {
-  const INK = "#EDE7DA", FAINT = "#3A4453", SYM = "#EAE2CC";
-  const LG = 9;                                   // staff line gap
-  const staffH = 4 * LG;
-  const clefW = 34, barW = 178, padL = 8, padTop = 26;   // wider bars so notes aren't cramped
-  const sysW = clefW + perSystem * barW + padL;
+function NotationScore({ measures, instr, meloBeats, sub = 2, tonic = 0, mode = "ionian" }) {
+  const INK = "#EDE7DA", FAINT = "#566274", SYM = "#EAE2CC";
+  const LG = 9, H = LG / 2;                       // stave space, and one step
+  const COLS = meloBeats, WHOLE = 4 * sub, HALF = 2 * sub;
   const piano = instr === "piano";
-  // vertical layout within a system
-  const trebleTop = padTop;
-  const trebleMid = trebleTop + 2 * LG;                       // B4 line, step 34
-  const lowerTop = trebleTop + staffH + (piano ? 3 * LG : 4 * LG);
-  const bassMid = lowerTop + 2 * LG;                          // D3 line, step 22 (piano)
-  const tabGap = 8, tabH = 5 * tabGap;                         // guitar TAB: 6 lines
-  const sysH = lowerTop + (piano ? staffH : tabH) + 24;
-  const yTreble = step => trebleMid - (step - 34) * (LG / 2);
-  const yBass = step => bassMid - (step - 22) * (LG / 2);
-  const tabY = str => lowerTop + str * tabGap;                // guitar string line (0=high E)
-
-  const nSys = Math.ceil(measures.length / perSystem) || 1;
-  const totalH = nSys * sysH + 10;
-
-  // notehead geometry, shared by the single-note and beamed-group drawers
+  const key = useMemo(() => staffKey(tonic, mode), [tonic, mode]);
+  // as many bars to a line as can be read: four on a desk, two on a phone, one when they are full
+  const box = useRef(null), [wide, setWide] = useState(720);
+  useEffect(() => {
+    const el = box.current; if (!el) return;
+    const fit = () => { if (el.clientWidth) setWide(el.clientWidth); };
+    fit();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(fit); ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const padL = 2, clefW = 28, sigGap = 8.5, IN = 20, OUT = 8;
+  const headW = padL + clefW + Math.abs(key.sig) * sigGap + 24;   // clef, key and time: the same on every line, so barlines line up
+  const room = Math.max(300, wide / 0.8) - headW;
+  const perSystem = Math.max(1, Math.min(4, Math.floor(room / (COLS * 12.5 + IN + OUT))));
+  const barW = Math.max(COLS * 12.5 + IN + OUT, Math.min(room / perSystem, 200));
+  const sysW = headW + perSystem * barW + 2;
+  const span = barW - IN - OUT;
   let uid = 0;
-  const rx = LG * 0.6, ry = LG * 0.5;
-  const STEM = 3.3 * LG;                                       // stem length
-  const stemUpFor = (steps, clef) => {                         // low notes → stem up
-    const midStep = clef === "bass" ? 22 : 34;
-    return steps.reduce((a, b) => a + b, 0) / steps.length <= midStep;
-  };
-  const LAY = LAV;                                             // 2nd-melody (layer B) colour
-  // note values, in grid columns: a beat is `sub` columns, so a quarter is `sub`, a half 2·sub,
-  // a whole 4·sub. Flags/beams: none at a quarter or longer, one at an eighth, two at a sixteenth.
-  const WHOLE = 4 * sub, HALF = 2 * sub;
-  const flagsOf = dur => dur >= sub ? 0 : dur >= sub / 2 ? 1 : 2;
-  const flagPath = (sx, y2, up, n) => Array.from({ length: n }, (_, k) => {
-    const o = (up ? 1 : -1) * k * (LG * 0.62);
-    return up ? `M ${sx} ${y2 + o} q 8 3 6 12` : `M ${sx} ${y2 + o} q 8 -3 6 -12`;
-  }).join(" ");
-  // draw just the noteheads (+ accidentals + ledgers) for one onset; return nodes + geometry.
-  // colOf(midi) picks the ink per note (layer B → violet); stemCol colours stems/beams/flags.
-  const drawHeads = (mids, x, dur, clef, colOf = () => INK) => {
-    const nodes = [];
-    const yFn = clef === "bass" ? yBass : yTreble;
-    const topLine = clef === "bass" ? 26 : 38, botLine = clef === "bass" ? 18 : 30;
-    const open = dur >= HALF;                                  // half/whole = hollow head
-    const filled = !open;
-    let minY = Infinity, maxY = -Infinity;
-    mids.forEach(m => {
-      const s = stepOfMidi(m), cy = yFn(s), acc = accOfMidi(m), col = colOf(m);
-      minY = Math.min(minY, cy); maxY = Math.max(maxY, cy);
-      for (let k = topLine + 2; k <= s; k += 2) nodes.push(<line key={"lg"+uid++} x1={x - 9} y1={yFn(k)} x2={x + 9} y2={yFn(k)} stroke={col} strokeWidth="1" />);
-      for (let k = botLine - 2; k >= s; k -= 2) nodes.push(<line key={"lg"+uid++} x1={x - 9} y1={yFn(k)} x2={x + 9} y2={yFn(k)} stroke={col} strokeWidth="1" />);
-      nodes.push(<ellipse key={"nh"+uid++} cx={x} cy={cy} rx={rx} ry={ry} transform={`rotate(-18 ${x} ${cy})`}
-        fill={filled ? col : "none"} stroke={col} strokeWidth={open ? 1.5 : 0} />);
-      if (dur >= WHOLE) nodes.push(<ellipse key={"nw"+uid++} cx={x} cy={cy} rx={rx * 0.5} ry={ry * 0.85} fill="#171E28" />);
-      if (acc) nodes.push(<text key={"ac"+uid++} x={x - rx - 4} y={cy + 4} textAnchor="end" fill={col} fontSize="14" fontFamily="serif">{acc < 0 ? "♭" : "♯"}</text>);
-    });
-    return { nodes, minY, maxY, steps: mids.map(stepOfMidi), x };
-  };
-  // single onset with its own stem + flag (used for lone notes and non-melody stacks)
-  const drawNotes = (mids, x, dur, clef, colOf = () => INK, stemCol = INK) => {
-    const g = drawHeads(mids, x, dur, clef, colOf);
-    const nodes = g.nodes;
-    if (dur < WHOLE) {                                        // stem (skip whole notes)
-      const up = stemUpFor(g.steps, clef);
-      const sx = up ? x + rx - 0.5 : x - rx + 0.5;
-      const y1 = up ? g.minY : g.maxY, y2 = up ? g.maxY - STEM : g.minY + STEM;
-      nodes.push(<line key={"st"+uid++} x1={sx} y1={y1} x2={sx} y2={y2} stroke={stemCol} strokeWidth="1.4" />);
-      const nf = flagsOf(dur);                                // 1 flag = eighth, 2 = sixteenth
-      if (nf) nodes.push(<path key={"fl"+uid++} d={flagPath(sx, y2, up, nf)} fill="none" stroke={stemCol} strokeWidth="1.6" />);
-    }
-    return nodes;
-  };
-  // a whole bar of melody, beaming consecutive eighth-notes within a beat instead of flagging each
-  const drawMelody = (events, inner, span, clef) => {
-    const nodes = [];
-    if (!events || !events.length) return nodes;
-    const xOf = on => inner + (on / meloBeats) * span;
-    // per-note ink: each note is drawn in the colour of the melody part it belongs to
-    const colOf = ev => m => ev.inkOf ? ev.inkOf(m) : ((ev.bMids && ev.bMids.has(m)) ? LAY : INK);
-    // stems, flags and beams take the group's colour when every note agrees, else the lead's
-    const evCol = ev => { const cs = new Set(ev.mids.map(colOf(ev))); return cs.size === 1 ? [...cs][0] : INK; };
-    const geo = events.map(ev => ({ g: drawHeads(ev.mids, xOf(ev.on), ev.dur, clef, colOf(ev)), ev }));
-    geo.forEach(e => nodes.push(...e.g.nodes));
-    // beam groups: runs of flagged notes inside a single beat, so beams never cross a beat line
-    // (the convention that makes the pulse readable). A quarter or longer breaks the run.
-    const byOn = {}; geo.forEach((e, i) => { byOn[e.ev.on] = i; });
-    const beamed = new Set();
-    const groups = [];
-    const flush = run => { if (run.length > 1) { groups.push([...run]); run.forEach(x => beamed.add(x)); } run.length = 0; };
-    for (let b = 0; b * sub < meloBeats; b++) {
-      const run = [];
-      for (let c = b * sub; c < Math.min((b + 1) * sub, meloBeats); c++) {
-        const idx = byOn[c];
-        if (idx == null) continue;                            // a rest or a held note: no new stem here
-        if (flagsOf(geo[idx].ev.dur) > 0) run.push(idx); else flush(run);
-      }
-      flush(run);
-    }
-    // lone notes: own stem + flag (violet when the note is 2nd-melody only)
-    geo.forEach((e, i) => {
-      if (beamed.has(i) || e.ev.dur >= WHOLE) return;
-      const up = stemUpFor(e.g.steps, clef), sc = evCol(e.ev);
-      const sx = up ? e.g.x + rx - 0.5 : e.g.x - rx + 0.5;
-      const y1 = up ? e.g.minY : e.g.maxY, y2 = up ? e.g.maxY - STEM : e.g.minY + STEM;
-      nodes.push(<line key={"st"+uid++} x1={sx} y1={y1} x2={sx} y2={y2} stroke={sc} strokeWidth="1.4" />);
-      const nf = flagsOf(e.ev.dur);
-      if (nf) nodes.push(<path key={"fl"+uid++} d={flagPath(sx, y2, up, nf)} fill="none" stroke={sc} strokeWidth="1.6" />);
-    });
-    // beams: one shared stem direction per group, stems run to a level beam bar
-    groups.forEach(idxs => {
-      const gs = idxs.map(i => geo[i].g);
-      const sc = idxs.every(i => evCol(geo[i].ev) === LAY) ? LAY : INK;   // all-B group → violet
-      const up = stemUpFor(gs.flatMap(g => g.steps), clef);
-      const beamY = up ? Math.min(...gs.map(g => g.minY)) - STEM
-                       : Math.max(...gs.map(g => g.maxY)) + STEM;
-      const sxs = gs.map(g => up ? g.x + rx - 0.5 : g.x - rx + 0.5);
-      gs.forEach((g, j) => {
-        const yNote = up ? g.maxY : g.minY;                   // stem meets the far notehead
-        nodes.push(<line key={"bs"+uid++} x1={sxs[j]} y1={yNote} x2={sxs[j]} y2={beamY} stroke={sc} strokeWidth="1.4" />);
-      });
-      // primary beam spans the group; each extra level (sixteenths and finer) is drawn only over
-      // the notes that actually need it, stubbing out when a single note carries it alone
-      const fl = idxs.map(i => flagsOf(geo[i].ev.dur));
-      const bar = (x1, x2, y) => nodes.push(<line key={"bm"+uid++} x1={x1} y1={y} x2={x2} y2={y}
-        stroke={sc} strokeWidth={LG * 0.5} strokeLinecap="butt" />);
-      bar(sxs[0], sxs[sxs.length - 1], beamY);
-      for (let lvl = 1; lvl < Math.max(...fl); lvl++) {
-        const y = beamY + (up ? 1 : -1) * lvl * (LG * 0.62);
-        let s = -1;
-        for (let j = 0; j <= fl.length; j++) {
-          const on = j < fl.length && fl[j] > lvl;
-          if (on && s < 0) s = j;
-          else if (!on && s >= 0) {
-            if (j - s > 1) bar(sxs[s], sxs[j - 1], y);
-            else bar(sxs[s], sxs[s] + (s > 0 ? -1 : 1) * Math.min(10, Math.abs(sxs[1] - sxs[0]) / 2), y);
-            s = -1;
-          }
-        }
-      }
-    });
-    return nodes;
-  };
+  const k = () => "n" + uid++;
+  const rx = LG * 0.62, ry = LG * 0.45, STEM = 3.4 * LG;
+  // one of the outlined signs, its stave's bottom line at y
+  const glyph = (name, x, y, fill, size = 1) => <path key={k()} d={GLYPHS[name]} fill={fill}
+    transform={`translate(${x} ${y}) scale(${size * LG / GLYPH_GAP} ${-size * LG / GLYPH_GAP}) translate(0 ${-GLYPH_BASE})`} />;
+  const accidental = (acc, x, y, fill) => glyph(acc > 0 ? "sharp" : acc < 0 ? "flat" : "nat", x, y + LG * (131 - GLYPH_BASE) / GLYPH_GAP * 0.92, fill, 0.92);
+  const flagsOf = d => d >= sub ? 0 : d >= sub / 2 ? 1 : 2;
+  const dotted = d => [3, 1.5, 0.75].some(x => x * sub === d);
 
+  /* One voice of one bar. Lengths are split into real note values and tied; accidentals come worked out
+     for the whole stave; eighths and shorter are beamed within the beat. `stem` fixes the stems up or down
+     when two voices share the stave, and `shift` moves a voice aside where the two would touch. */
+  // where each column of a bar falls: wider where a note starts, wider still where it has an accidental,
+  // and the same for both staves so they line up
+  const spacing = (x0, ...staves) => {
+    const w = Array(COLS).fill(0.6);
+    staves.forEach(([evs, accs]) => evs.forEach((ev, i) => {
+      noteValues(ev.on, ev.dur, sub, COLS).forEach(p => { w[p.on] = Math.max(w[p.on], 1); });
+      if (accs[i].size && ev.on) w[ev.on - 1] = Math.max(w[ev.on - 1], 1.75);
+    }));
+    staves.forEach(([evs]) => barRests(evs, sub, COLS).forEach(r => { w[r.on] = Math.max(w[r.on], 0.95); }));
+    const all = w.reduce((a, b) => a + b, 0), at = [];
+    w.reduce((a, b, i) => { at[i] = x0 + IN + (a / all) * span; return a + b; }, 0);
+    return on => at[on];
+  };
+  const drawVoice = (events, accs, x0, xOf, clef, yOf, stem, shift = () => 0) => {
+    const nodes = [], mid = clef === "bass" ? 22 : 34, lo = mid - 4, hi = mid + 4;
+    const inkOf = ev => m => ev.inkOf ? ev.inkOf(m) : (ev.bMids && ev.bMids.has(m)) ? LAV : INK;
+    const tie = (xa, xb, y, up, col) => nodes.push(<path key={k()} fill="none" stroke={col} strokeWidth="1.2"
+      d={`M ${xa} ${y + (up ? -5 : 5)} Q ${(xa + xb) / 2} ${y + (up ? -11 : 11)} ${xb} ${y + (up ? -5 : 5)}`} />);
+    const heads = [];
+    events.forEach((ev, ei) => {
+      const steps = ev.mids.map(m => staffStep(key, m)), ink = inkOf(ev);
+      const up = stem != null ? stem : steps.reduce((a, b) => a + b, 0) / steps.length < mid;
+      const inks = new Set(ev.mids.map(ink)), sc = inks.size === 1 ? [...inks][0] : INK;
+      const pieces = noteValues(ev.on, ev.dur, sub, COLS);
+      pieces.forEach((p, pi) => {
+        const x = xOf(p.on) + shift(p.on), open = p.dur >= HALF, ys = steps.map(yOf);
+        // two notes a step apart cannot share a side of the stem
+        const order = steps.map((s, i) => i).sort((a, b) => (up ? 1 : -1) * (steps[a] - steps[b]));
+        const aside = {}; order.forEach((i, n) => { const q = order[n - 1]; aside[i] = n > 0 && Math.abs(steps[i] - steps[q]) === 1 && !aside[q]; });
+        const accX = [];
+        ev.mids.map((m, i) => i).sort((a, b) => steps[b] - steps[a]).forEach(i => {
+          const m = ev.mids[i], s = steps[i], y = ys[i], col = ink(m), hx = x + (aside[i] ? (up ? 1 : -1) * (2 * rx - 1) : 0);
+          const ledger = q => nodes.push(<line key={k()} x1={hx - rx - 3} x2={hx + rx + 3} y1={yOf(q)} y2={yOf(q)} stroke={FAINT} strokeWidth="1" />);
+          for (let q = hi + 2; q <= s; q += 2) ledger(q);
+          for (let q = lo - 2; q >= s; q -= 2) ledger(q);
+          nodes.push(<ellipse key={k()} cx={hx} cy={y} rx={open ? rx - 0.5 : rx} ry={open ? ry - 0.5 : ry} transform={`rotate(${p.dur >= WHOLE ? 0 : -20} ${hx} ${y})`}
+            fill={open ? "none" : col} stroke={col} strokeWidth={open ? 1.6 : 0.4} />);
+          if (dotted(p.dur)) nodes.push(<circle key={k()} cx={x + rx + 5 + (order.some(o => aside[o]) && up ? 2 * rx : 0)} cy={s % 2 ? y : y - H} r="1.5" fill={col} />);
+          if (!pi && accs[ei].has(m)) {               // the next column left whenever one above is too close
+            let c = 0; while (accX[c] != null && accX[c] - s < 6) c++;
+            accX[c] = s;
+            nodes.push(accidental(accs[ei].get(m), x - rx - 10.5 - c * 8 - (order.some(o => aside[o]) && !up ? 2 * rx : 0), y, col));
+          }
+          const upTie = !up;
+          if (pi) tie(xOf(pieces[pi - 1].on) + shift(pieces[pi - 1].on) + rx - 1, x - rx + 1, y, upTie, col);
+          else if (ev.tied && ev.tied.has(m)) tie(x0 + 3, x - rx, y, upTie, col);
+          if (pi === pieces.length - 1 && ev.out && ev.out.has(m)) tie(x + rx, x0 + barW - 1, y, upTie, col);
+        });
+        heads.push({ on: p.on, dur: p.dur, x, up, sc, top: Math.min(...ys), bot: Math.max(...ys), avg: steps.reduce((a, b) => a + b, 0) / steps.length });
+      });
+    });
+    // beams: runs of short notes inside a single beat, so the pulse stays readable
+    const groups = [], beamed = new Set();
+    for (let b = 0; b < COLS; b += sub) {
+      const run = heads.filter(h => h.on >= b && h.on < b + sub && flagsOf(h.dur)).sort((a, c) => a.on - c.on)
+        .filter((h, i, all) => !i || all[i - 1].on !== h.on);
+      if (run.length > 1) { groups.push(run); run.forEach(h => beamed.add(h)); }
+    }
+    const line = (x1, y1, x2, y2, col, w) => nodes.push(<line key={k()} x1={x1} y1={y1} x2={x2} y2={y2} stroke={col} strokeWidth={w} />);
+    const stemX = h => h.up ? h.x + rx - 0.6 : h.x - rx + 0.6;
+    heads.forEach(h => {
+      if (beamed.has(h) || h.dur >= WHOLE) return;
+      // a stem on a ledger-line note reaches back to the middle line
+      const x = stemX(h), y2 = h.up ? Math.min(h.top - STEM, yOf(mid)) : Math.max(h.bot + STEM, yOf(mid));
+      line(x, h.up ? h.bot : h.top, x, y2, h.sc, 1.3);
+      const d = h.up ? 1 : -1;
+      for (let n = 0; n < flagsOf(h.dur); n++) nodes.push(<path key={k()} fill="none" stroke={h.sc} strokeWidth="1.7"
+        d={`M ${x} ${y2 + d * n * 6} c 1 ${d * 6} 8 ${d * 7} 5 ${d * 16}`} />);
+    });
+    groups.forEach(g => {
+      const up = stem != null ? stem : g.reduce((a, h) => a + h.avg, 0) / g.length < mid, d = up ? 1 : -1;
+      const inks = new Set(g.map(h => h.sc)), col = inks.size === 1 ? g[0].sc : INK;
+      g.forEach(h => { h.up = up; });
+      const by = up ? Math.min(...g.map(h => h.top - STEM), yOf(mid)) : Math.max(...g.map(h => h.bot + STEM), yOf(mid));
+      const xs = g.map(stemX), fl = g.map(h => flagsOf(h.dur));
+      g.forEach((h, i) => line(xs[i], up ? h.bot : h.top, xs[i], by, col, 1.3));
+      const beam = (a, b, lvl) => { const y = by + d * (LG * 0.22 + lvl * LG * 0.72); line(a, y, b, y, col, LG * 0.45); };
+      beam(xs[0] - 0.6, xs[xs.length - 1] + 0.6, 0);
+      fl.forEach((f, i) => {
+        if (f < 2) return;
+        if (fl[i + 1] > 1) beam(xs[i], xs[i + 1], 1);
+        else if (!(fl[i - 1] > 1)) beam(xs[i], xs[i] + (i ? -6 : 6), 1);
+      });
+    });
+    return nodes;
+  };
+  const drawRests = (events, x0, xOf, yOf, bottom) => barRests(events, sub, COLS).map(r => {
+    const all = r.dur === COLS, name = all || r.dur >= WHOLE ? "whole" : r.dur >= HALF ? "half" : r.dur >= sub ? "quarter" : r.dur >= sub / 2 ? "eighth" : "sixteenth";
+    // whole and half rests hang from and stand on their own lines, one above where the outlines have them
+    return glyph(name, all ? x0 + barW / 2 - 11 : xOf(r.on) - 6, yOf(bottom) - (all || r.dur >= HALF ? LG : 0), "#8B94A3", all || r.dur >= HALF ? 0.85 : 0.95);
+  });
+
+  // what each stave holds; with no melody or left hand written, the chord stands in as whole notes
+  const bars = measures.map(m => {
+    const held = mids => [{ on: 0, dur: COLS, mids }], ivs = m.chord ? chordIvs(m.chord.quality) : [];
+    const mel = m.mel && m.mel.length ? m.mel : m.lh ? [] : held(ivs.map(iv => 60 + m.chord.root + iv).filter(n => n <= (piano ? 84 : 79)));
+    const lh = !piano ? [] : m.lh || held([36 + m.chord.root, ...ivs.slice(1, 3).map(iv => 48 + m.chord.root + iv)].filter(n => n <= 59));
+    return { m, mel, lh };
+  });
   // one octave transposition for the whole tab, so the melody drops into first position
   const tabShift = piano ? 0 : tabOctaveShift(measures.flatMap(mm => (mm.mel || []).flatMap(ev => ev.mids)));
-
+  const tabGap = 8, tabH = 5 * tabGap;
   const systems = [];
-  for (let sy = 0; sy < nSys; sy++) {
-    const y0 = sy * sysH;
-    const bars = measures.slice(sy * perSystem, sy * perSystem + perSystem);
-    const parts = [];
-    const staffLines = (yFn, lineSteps) => lineSteps.map(s =>
-      <line key={"sl"+s} x1={padL} y1={yFn(s)} x2={sysW} y2={yFn(s)} stroke={FAINT} strokeWidth="1" />);
-    // staff lines
-    parts.push(...staffLines(yTreble, [30, 32, 34, 36, 38]));
-    if (piano) parts.push(...staffLines(yBass, [18, 20, 22, 24, 26]));
-    else for (let i = 0; i < 6; i++) parts.push(<line key={"tl"+i} x1={padL} y1={tabY(i)} x2={sysW} y2={tabY(i)} stroke={FAINT} strokeWidth="1" />);
-    // clefs
-    parts.push(<text key="tc" x={padL + 4} y={yTreble(31)} fill={INK} fontSize="40" fontFamily="serif">𝄞</text>);
-    if (piano) parts.push(<text key="bc" x={padL + 4} y={yBass(24)} fill={INK} fontSize="34" fontFamily="serif">𝄢</text>);
-    else parts.push(<text key="tab" x={padL + 6} y={lowerTop + tabH * 0.62} fill={INK} fontSize={tabH * 0.5} fontWeight="700" fontFamily="Archivo" style={{ letterSpacing: "-2px" }}>TAB</text>);
-    // time signature on the first system
-    if (sy === 0) {
-      // beats per bar over the beat unit — a sixteenth grid is still 4/4, just finer
-      const even = meloBeats % sub === 0;
-      const num = even ? meloBeats / sub : meloBeats, den = even ? 4 : 8;
-      parts.push(<text key="tsn" x={clefW + 2} y={yTreble(36)} textAnchor="middle" fill={INK} fontSize="15" fontWeight="700" fontFamily="serif">{num}</text>);
-      parts.push(<text key="tsd" x={clefW + 2} y={yTreble(31)} textAnchor="middle" fill={INK} fontSize="15" fontWeight="700" fontFamily="serif">{den}</text>);
-    }
-    // barlines + measures
-    const topY = yTreble(38), botY = piano ? yBass(18) : tabY(5);
-    // the opening barline — keyed apart from the per-bar ones, whose keys start at bl0
-    parts.push(<line key="blopen" x1={clefW} y1={topY} x2={clefW} y2={botY} stroke={FAINT} strokeWidth="1" />);
-    bars.forEach((m, bi) => {
-      const mx0 = clefW + bi * barW;
-      const mx1 = mx0 + barW;
-      const inner = mx0 + 24;                                   // where notes start
-      const span = barW - 40;
-      const bl = <line key={"bl"+bi} x1={mx1} y1={topY} x2={mx1} y2={botY} stroke={FAINT} strokeWidth="1" />;
-      // chord symbol
-      if (m.name) parts.push(<text key={"cs"+bi} x={mx0 + 6} y={trebleTop - 8} fill={SYM} fontSize="14" fontWeight="700" fontFamily="Archivo">{m.name}{m.word ? <tspan fill="#8B94A3" fontSize="10" fontWeight="600"> {m.word}</tspan> : null}</text>);
-      // a bar number over the first bar of each system, so a long score can be found in
-      if (bi === 0 && m.num != null) parts.push(<text key={"bn"+bi} x={mx0 + 2} y={trebleTop - 20} fill="#8B94A3" fontSize="10" fontFamily="Archivo">{m.num}</text>);
-      // melody / chord notes
-      const hasMel = m.mel && m.mel.length;
-      if (piano && m.lh) {
-        // a written-out left hand (the Score tab): whatever the bass part and its chord lane hold,
-        // and only that — an empty bar is a rest on both staves, not the loop's chord
-        parts.push(...drawMelody(m.lh, inner, span, "bass"));
-        if (hasMel) parts.push(...drawMelody(m.mel, inner, span, "treble"));
-      } else if (piano) {
-        // LH: chord voicing as a whole note stack on the bass staff
-        const lh = [36 + m.chord.root, ...chordIvs(m.chord.quality).slice(1, 3).map(iv => 48 + m.chord.root + iv)];
-        parts.push(...drawNotes(lh.filter(n => n <= 59), inner, 8, "bass"));
-        if (hasMel) parts.push(...drawMelody(m.mel, inner, span, "treble"));
-        else parts.push(...drawNotes(chordIvs(m.chord.quality).map(iv => 60 + m.chord.root + iv).filter(n => n <= 84), inner, 8, "treble"));
-      } else {
-        const tab = (t, x, col) => parts.push(
-          <g key={"tf"+uid++}>
-            <rect x={x - 6} y={tabY(t.str) - 6} width={12} height={12} fill="#171E28" />
-            <text x={x} y={tabY(t.str) + 4} textAnchor="middle" fill={col} fontSize="11" fontWeight="700" fontFamily="Archivo">{t.fret}</text>
-          </g>);
-        if (hasMel) { parts.push(...drawMelody(m.mel, inner, span, "treble")); m.mel.forEach(ev => {
-          const x = inner + (ev.on / meloBeats) * span;
-          const usedStr = new Set();                              // one fret per string within an onset
-          ev.mids.forEach(mid => {
-            const pick = tabFret(mid + tabShift, usedStr);
-            if (pick) { usedStr.add(pick.str); tab(pick, x, (ev.bMids && ev.bMids.has(mid)) ? LAV : GOLD); }
-          });
-        }); }
-        else {
-          // no melody — show the chord voicing as a whole-note stack on the staff
-          // (tab is reserved for the single-line melody; use the fingering card for chord shapes)
-          const voic = chordIvs(m.chord.quality).map(iv => 60 + m.chord.root + iv).filter(n => n <= 79);
-          parts.push(...drawNotes(voic, inner, 8, "treble"));
-        }
-      }
-      parts.push(bl);
+  let y0 = 0;
+  for (let from = 0; from === 0 || from < bars.length; from += perSystem) {
+    const row = bars.slice(from, from + perSystem), parts = [];
+    // each line of music is as tall as its highest and lowest notes need, so nothing runs into its neighbour
+    const reach = (staves, mid) => staves.reduce(([hi, lo], evs) => {
+      const st = evs.flatMap(ev => ev.mids.map(m => staffStep(key, m)));
+      if (!st.length) return [hi, lo];
+      const two = evs.some(e => e.chordMids && e.chordMids.size) && evs.some(e => e.chordMids && !e.chordMids.size);
+      // whole notes have no stem; the rest hang below only from above the middle, or as a bassline
+      // under its chords, and stand above only in reverse
+      const stemmed = evs.filter(ev => ev.dur < WHOLE).flatMap(ev => ev.mids.map(m => staffStep(key, m)));
+      const sHi = Math.max(...stemmed), sLo = Math.min(...stemmed);
+      return [Math.max(hi, Math.max(...st) + 2, two || sLo < mid ? sHi + 8 : 0), Math.min(lo, Math.min(...st) - 2, two || sHi >= mid ? sLo - 9 : 99)];
+    }, [mid + 4, mid - 4]);
+    const [tHi, tLo] = reach(row.map(b => b.mel), 34), [bHi, bLo] = reach(row.map(b => b.lh), 22);
+    const trebleTop = 30 + Math.max(0, tHi - 38) * H;
+    const lowerTop = trebleTop + 4 * LG + (piano ? Math.max(4.5 * LG, (30 - tLo + bHi - 26) * H + 6) : Math.max(4 * LG, (30 - tLo) * H + 10));
+    const yT = s => trebleTop + (38 - s) * H, yB = s => lowerTop + (26 - s) * H, tabY = str => lowerTop + str * tabGap;
+    const topY = trebleTop, botY = piano ? yB(18) : tabY(5), right = headW + row.length * barW;
+    const rule = (x1, y1, x2, y2, w = 1) => parts.push(<line key={k()} x1={x1} y1={y1} x2={x2} y2={y2} stroke={FAINT} strokeWidth={w} />);
+    [30, 32, 34, 36, 38].forEach(s => { rule(padL, yT(s), right, yT(s)); if (piano) rule(padL, yB(s - 12), right, yB(s - 12)); });
+    if (!piano) for (let i = 0; i < 6; i++) rule(padL, tabY(i), right, tabY(i));
+    rule(padL, topY, padL, botY, 1.4);
+    parts.push(glyph("G", padL + 2, yT(30), INK));
+    if (piano) parts.push(glyph("F", padL + 1, yB(18), INK));
+    else parts.push(<text key={k()} x={padL + 6} y={lowerTop + tabH * 0.62} fill={INK} fontSize={tabH * 0.5} fontWeight="700" fontFamily="Archivo" style={{ letterSpacing: "-2px" }}>TAB</text>);
+    key.steps.forEach((s, i) => {
+      const x = padL + clefW + i * sigGap;
+      parts.push(accidental(key.sig, x, yT(s), INK));
+      if (piano) parts.push(accidental(key.sig, x, yB(s - 14), INK));
     });
-    systems.push(<g key={"sys"+sy} transform={`translate(0 ${y0})`}>{parts}</g>);
+    if (!from) {
+      // beats per bar over the beat unit — a sixteenth grid is still 4/4, just finer
+      const even = COLS % sub === 0, x = headW - 11;
+      [[yT, 30], ...(piano ? [[yB, 18]] : [])].forEach(([y, b]) => [[even ? COLS / sub : COLS, b + 4], [even ? 4 : 8, b]].forEach(([n, s]) =>
+        parts.push(<text key={k()} x={x} y={y(s) - 0.8} textAnchor="middle" fill={INK} fontSize="24" fontWeight="700" fontFamily="Georgia, 'Times New Roman', serif" style={{ fontVariantNumeric: "lining-nums" }}>{n}</text>)));
+    }
+    if (row[0] && row[0].m.num != null) parts.push(<text key={k()} x={padL} y={trebleTop - 14} fill="#8B94A3" fontSize="11" fontFamily="Archivo">{row[0].m.num}</text>);
+    row.forEach(({ m, mel, lh }, bi) => {
+      const x0 = headW + bi * barW, melAcc = barAccidentals(key, mel), accs = barAccidentals(key, lh);
+      const xAt = spacing(x0, [mel, melAcc], [lh, accs]);
+      // a chord's name stands over the beat it starts on
+      (m.marks || (m.name ? [{ on: 0, name: m.name }] : [])).forEach((c, ci) => parts.push(
+        <text key={k()} x={xAt(c.on) - rx} y={12} fill={SYM} fontSize="14" fontWeight="700" fontFamily="Archivo">{c.name}{m.word && !ci ? <tspan fill="#8B94A3" fontSize="10" fontWeight="600"> {m.word}</tspan> : null}</text>));
+      parts.push(...drawRests(mel, x0, xAt, yT, 30), ...drawVoice(mel, melAcc, x0, xAt, "treble", yT));
+      if (piano) {
+        const pick = f => lh.map((e, i) => [e, accs[i]]).filter(([e]) => f(e));
+        const chord = pick(e => e.chordMids && e.chordMids.size), bass = pick(e => !(e.chordMids && e.chordMids.size));
+        const both = chord.length && bass.length;
+        // the bassline's stems hang down under the chords', and the chord steps aside where they touch
+        const clash = on => bass.some(([b]) => b.on === on && b.mids.some(x => chord.some(([c]) => c.on === on
+          && c.mids.some(y => Math.abs(staffStep(key, x) - staffStep(key, y)) < 2)))) ? 2 * rx + 1 : 0;
+        parts.push(...drawRests(lh, x0, xAt, yB, 18));
+        parts.push(...drawVoice(chord.map(c => c[0]), chord.map(c => c[1]), x0, xAt, "bass", yB, both ? true : null, clash));
+        parts.push(...drawVoice(bass.map(c => c[0]), bass.map(c => c[1]), x0, xAt, "bass", yB, both ? false : null));
+      } else if (m.mel && m.mel.length) m.mel.forEach(ev => {
+        const usedStr = new Set();                                // one fret per string within an onset
+        ev.mids.forEach(mid => {
+          const t = tabFret(mid + tabShift, usedStr);
+          if (!t) return;
+          usedStr.add(t.str);
+          parts.push(<g key={k()}>
+            <rect x={xAt(ev.on) - 6} y={tabY(t.str) - 6} width={12} height={12} fill="#171E28" />
+            <text x={xAt(ev.on)} y={tabY(t.str) + 4} textAnchor="middle" fill={ev.bMids && ev.bMids.has(mid) ? LAV : GOLD} fontSize="11" fontWeight="700" fontFamily="Archivo">{t.fret}</text>
+          </g>);
+        });
+      });
+      rule(x0 + barW, topY, x0 + barW, botY);
+    });
+    systems.push(<g key={"sys" + from} transform={`translate(0 ${y0})`}>{parts}</g>);
+    y0 += botY + (piano ? Math.max(14, (18 - bLo) * H + 10) : 18);
   }
+  const names = key.steps.map(s => "CDEFGAB"[s % 7] + (key.sig < 0 ? "♭" : "♯")).join(" ");
   return (
-    <svg width={sysW} viewBox={`0 0 ${sysW} ${totalH}`} style={{ width: "100%", maxWidth: sysW }}>
-      {systems}
-    </svg>
+    <div ref={box} style={{ width: "100%" }}>
+      <svg width={sysW} viewBox={`0 0 ${sysW} ${y0}`} style={{ width: "100%", maxWidth: sysW }} role="img"
+        aria-label={`Written music, ${measures.length} bars. Key signature: ${names || "no sharps or flats"}.`}>
+        {systems}
+      </svg>
+    </div>
   );
 }
 
@@ -3554,7 +3541,7 @@ export default function ProgressionWheel() {
   const scoreStaffMeasures = useMemo(() => {
     if (tab !== "score" || !scoreStaff) return [];
     return scoreStaffBars(score, tonic, scoreChordName).map((m, i) => ({
-      name: m.names.join(" · "), num: i + 1, chord: null,
+      marks: m.marks, num: i + 1, chord: null,
       mel: m.tre.map(ev => ({ ...ev, inkOf: () => LAYER_INK[0] })),
       lh: m.bas.map(ev => ({ ...ev, inkOf: md => ev.chordMids.has(md) ? GOLD : "#EDE7DA" })),
     }));
@@ -4210,7 +4197,7 @@ export default function ProgressionWheel() {
         </div>
 
         {scoreStaff && <div className="scorewrap" style={{ marginTop: 12 }}>
-          <NotationScore measures={scoreOpen ? scoreStaffMeasures.slice(scoreWin.lo, scoreWin.hi) : scoreStaffMeasures} instr="piano" meloBeats={scoreC} sub={score.sub} />
+          <NotationScore measures={scoreOpen ? scoreStaffMeasures.slice(scoreWin.lo, scoreWin.hi) : scoreStaffMeasures} instr="piano" meloBeats={scoreC} sub={score.sub} tonic={tonic} mode={effMode} />
         </div>}
         {tips && <p className="keytag" style={{ marginTop: 6 }}>
           Write a song that runs from start to finish rather than round a loop. Paint notes on the treble
@@ -12230,7 +12217,7 @@ export default function ProgressionWheel() {
           </div>
           {showScore && (<>
             <div className="scorewrap">
-              <NotationScore measures={scoreMeasures} instr={scoreInstr} meloBeats={meloBeats} sub={meloSub} />
+              <NotationScore measures={scoreMeasures} instr={scoreInstr} meloBeats={meloBeats} sub={meloSub} tonic={tonic} mode={effMode} />
             </div>
             {tips && <div className="hint" style={{ padding:"2px 10px 4px" }}>
               {scoreInstr === "piano"
