@@ -409,6 +409,15 @@ function repeatBar(sc, part, at, times) {
   return { ...out, [part]: { ...out[part], bars: out[part].bars.map((b, i) =>
     i > at && i <= at + times ? sc[part].bars[at].map(c => [...c]) : b) } };
 }
+/* 🔁 under a bar. Nothing looping: loop that bar. A bar outside the loop: stretch to take it in, unless
+   it is in another section, where a loop of its own is what was meant. A bar inside: only that bar;
+   and that bar again: stop. */
+function tapLoop(loop, bar, group = () => 0) {
+  const one = { a: bar, b: bar };
+  if (!loop || loop === "sec" || group(loop.a) !== group(bar)) return one;
+  if (bar < loop.a || bar > loop.b) return { a: Math.min(loop.a, bar), b: Math.max(loop.b, bar) };
+  return loop.a === loop.b ? null : one;
+}
 // one bar of one part, up or down an octave; unchanged when any of its notes has no further to go
 function octaveBar(sc, part, at, dir) {
   const bar = sc[part].bars[at], all = bar.flat().map(s => s + 12 * dir);
@@ -698,4 +707,4 @@ function chordHits(sc, ch) {
   return out;
 }
 
-export { SCORE_ADD_SECTIONS, SCORE_FORMS, SCORE_SECTIONS, addSection, applyForm, dropForm, formOf, formSpans, moveSection, ownSection, removeSection, resizeSection, sectionOp, syncForm, SCORE_BASSLINES, SCORE_BEATS, SCORE_STEPS, SCORE_CHORD_STYLES, SCORE_MAX_BARS, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, blankScoreBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, packScore, parseChordTok, partBase, partMidi, partNotes, playedNotes, NOTE_FEELS, removeBars, repeatBar, octaveBar, copyScoreBar, pasteBar, SCORE_LOW, SCORE_HIGH, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreSteps, scoreWritten, setScoreMeter, stepsToScore, suggestBassline, unpackScore, writeScoreBars };
+export { SCORE_ADD_SECTIONS, SCORE_FORMS, SCORE_SECTIONS, addSection, applyForm, dropForm, formOf, formSpans, moveSection, ownSection, removeSection, resizeSection, sectionOp, syncForm, SCORE_BASSLINES, SCORE_BEATS, SCORE_STEPS, SCORE_CHORD_STYLES, SCORE_MAX_BARS, SCORE_PARTS, SCORE_ROWS, SCORE_SUBS, SCORE_SYNTH_LIFT, SCORE_VOICES, addBars, blankChordBars, blankScoreBars, chordHits, chordSpans, chordTok, chordVoicing, clearBars, duplicateBars, melodyToScore, moveBar, newScore, packScore, parseChordTok, partBase, partMidi, partNotes, playedNotes, NOTE_FEELS, removeBars, repeatBar, octaveBar, tapLoop, copyScoreBar, pasteBar, SCORE_LOW, SCORE_HIGH, scoreBars, scoreChordMap, scoreCols, scoreEmpty, scoreInMode, scoreMidiParts, scoreStaffBars, scoreSteps, scoreWritten, setScoreMeter, stepsToScore, suggestBassline, unpackScore, writeScoreBars };

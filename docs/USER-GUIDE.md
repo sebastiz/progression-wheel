@@ -147,8 +147,12 @@ on the bass clef.
   **✓ Done moving**. **⧉** copies the bar and **📋** replaces another bar with it, in either part and any
   section, as often as you like. **▼8 / ▲8** move just that bar by an octave; the grid grows rows when it
   needs them, and notes out there are left alone by the Create tools.
-- **Repeating a bar.** **🔁** under a bar copies it over the next one or more bars, or to the end
-  of the section, in that part only. If the section is too short it grows. **↶** at the start of the row
+- **Looping.** **🔁** under a bar loops it and starts playing. Tap 🔁 under another bar to stretch the loop to
+  there, a bar inside it to loop only that one, and that one again to stop. **🔁 Loop Verse 1**, by the bar
+  selector, goes round the open section; open another tab and it moves there when it next comes round.
+  While something loops, that button says what, and tapping it lets the song play on.
+- **Repeating a bar.** Tap a bar's number, and **Repeat melody** or **Repeat bassline** in 📐 Shape
+  copies it over the next one or more bars, or to the end of the section, in that part only. If the section is too short it grows. **↶** at the start of the row
   undoes the last change.
 - **Writing notes.** The two grids work exactly like the melody grid — click or press and drag to
   draw, start a stroke on a note to rub out, tap on a phone. The same pitch in neighbouring cells is
@@ -201,11 +205,8 @@ on the bass clef.
 - **Sound.** Each part has its own instrument, octave (**▼ Octave / ▲ Octave**), level and mute. A muted part
   stays written and drops out of the sound, the staff and the MIDI file.
 - **Playing.** **▶ From the top**, or select a bar and **▶ From bar N**; the transport's Play and the
-  space bar do the same on this tab, at the song's tempo. **🔁 Loop** goes back round to where it
-  started after the last bar with anything written in it, or after the bar you pick. With
-  a song structure, **▶ Verse 1** plays from the open section and the loop can go round just that one: open
-  another tab and it moves there when it next comes round. Anything you
-  change while it plays is heard as soon as the playhead reaches it.
+  space bar do the same on this tab, at the song's tempo. With a song structure,
+  **▶ Verse 1** plays from the open section. Anything you change while it plays is heard as soon as the playhead reaches it.
 - **The staff.** **𝄞 Staff** draws the score underneath as you write — the melody on the treble
   staff, the bassline and the chords (in gold) on the bass staff, chord symbols and bar numbers above.
 - **⬇ MIDI** exports melody, bass and chords on named tracks, in the score's time signature and the
