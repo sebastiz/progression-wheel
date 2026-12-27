@@ -784,7 +784,7 @@ export default function ProgressionWheel() {
   const [scoreStaff, setScoreStaff] = useState(true);
   const [scoreClip, setScoreClip] = useState(null);     // the copied bar, kept until another is copied
   const [scoreFold, setScoreFold] = useState({});      // which of the tab's panels are open: song, shape, treble, chords, bass
-  const [scoreTones, setScoreTones] = useState(true);  // light up the current chord's notes on the bass grid
+  const [scoreTones, setScoreTones] = useState({ treble: true, bass: true });  // light up the current chord's notes on each grid
   /* What goes round on the Score tab: null, a run of bars { a, b } counted from 0 with both ends in it, or
      "sec" — whichever section's tab is open, or as much of the song as is written when none is. */
   const [scoreLoop, setScoreLoop] = useState(null);
@@ -3800,18 +3800,32 @@ export default function ProgressionWheel() {
         {(holding(part) || (melMove && part === "treble" && !holding("bass"))) && <button className="mini on" onClick={scoreLetGo} title="Finish moving and go back to drawing">✓ Done moving</button>}
       </div>
     );
+    const toneBtn = part => (
+      <button className={"mini" + (scoreTones[part] ? " on" : "")} aria-pressed={scoreTones[part]}
+        onClick={() => setScoreTones(v => ({ ...v, [part]: !v[part] }))}
+        title={"Light up the notes of the chord playing in each bar. " + (part === "bass"
+          ? "They always fit under it; the other notes are for passing between them."
+          : "They sound settled over it; every other note of the key can be used too.")}>💡 Chord notes</button>
+    );
+    const toneKey = part => scoreTones[part] && (
+      <div className="row gridhdr ctkey">
+        <span className="mcell croot" /> <span className="gridname">{part === "bass" ? "root, the safest note" : "the chord's root"}</span>
+        <span className="mcell ctone" /> <span className="gridname">the chord's other notes</span>
+      </div>
+    );
     const partRows = part => {
       const used = new Set(score[part].bars.flat().flat());
-      /* The bass follows one chord at a time, so its grid shows which notes that is, column by column:
-         0 for the root, 1 for the chord's other notes. It reads the same chords as ✨ Suggest bassline —
-         the lane, or the progression in a bar that has none. A borrowed chord's own notes get a row. */
-      const tones = part === "bass" && scoreTones ? scoreChordMap(score, scoreLoopChords()).slice(from, to).flat()
+      /* Each grid shows which notes belong to the chord playing, column by column: 0 for the root, 1 for the
+         chord's other notes. It reads the same chords as the Suggest buttons — the lane, or the progression
+         in a bar that has none. A borrowed chord's own notes get a row in the bass, which follows the chord;
+         the melody's rows stay the notes of the key. */
+      const tones = scoreTones[part] ? scoreChordMap(score, scoreLoopChords()).slice(from, to).flat()
         .map(ch => ch && new Map(chordIvs(ch.q).map((iv, k) => [(ch.r + iv) % 12, k ? 1 : 0]))) : null;
       // rows beyond the two octaves appear only as far as the notes on screen reach
       const seen = score[part].bars.slice(from, to).flat().flat();
       const top = Math.max(SCORE_ROWS - 1, ...seen), low = Math.min(0, ...seen), pc = s => ((s % 12) + 12) % 12;
       const rows = Array.from({ length: top - low + 1 }, (_, i) => top - i)
-        .filter(s => scoreChrom || scaleSemis.includes(pc(s)) || used.has(s) || (tones && tones.some(t => t && t.has(pc(s)))));
+        .filter(s => scoreChrom || scaleSemis.includes(pc(s)) || used.has(s) || (part === "bass" && tones && tones.some(t => t && t.has(pc(s)))));
       return { rows, tones };
     };
     const partGrid = (part, key) => {
@@ -4092,8 +4106,10 @@ export default function ProgressionWheel() {
         {scoreFold.treble && <div className="row gridhdr">
           {voiceSel("treble")}{octCtl("treble")}{mixCtl("treble")}
           <button className="mini" onClick={() => scoreClearLane("treble")} title="Clear every note of the melody">⌫ Clear part</button>
+          {toneBtn("treble")}
         </div>}
         {scoreFold.treble && feelCtl("treble")}
+        {scoreFold.treble && toneKey("treble")}
         {scoreFold.treble && partBench("treble")}
         {fold("chords", "🎹 Place chords", "chords, fill, style, sound")}
         {scoreFold.chords && (<>
@@ -4128,14 +4144,10 @@ export default function ProgressionWheel() {
           <div className="row gridhdr">
             {voiceSel("bass")}{octCtl("bass")}{mixCtl("bass")}
             <button className="mini" onClick={() => scoreClearLane("bass")} title="Clear every bass note (the chord lane is kept)">⌫ Clear part</button>
-            <button className={"mini" + (scoreTones ? " on" : "")} aria-pressed={scoreTones} onClick={() => setScoreTones(v => !v)}
-              title="Light up the notes of the chord playing in each bar. They always fit under it; the other notes are for passing between them.">💡 Chord notes</button>
+            {toneBtn("bass")}
           </div>
           {feelCtl("bass")}
-          {scoreTones && <div className="row gridhdr ctkey">
-            <span className="mcell croot" /> <span className="gridname">root, the safest note</span>
-            <span className="mcell ctone" /> <span className="gridname">the chord's other notes</span>
-          </div>}
+          {toneKey("bass")}
           {partBench("bass")}
         </>)}
 
